@@ -46,10 +46,10 @@ def run():
         if wait > 0:
             raise HTTPException(429, f"A run just started. Try again in {wait} seconds.", {"Retry-After": str(wait)})
         last_run = time.time()
-    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPO']}/actions/workflows/pipeline.yml/dispatches"
+    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPO'].strip()}/actions/workflows/pipeline.yml/dispatches"
     try:
         httpx.post(url, json={"ref": "main"}, timeout=15, headers={
-            "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+            "Authorization": f"Bearer {os.environ['GITHUB_TOKEN'].strip()}",
             "Accept": "application/vnd.github+json"}).raise_for_status()
     except httpx.HTTPError as e:
         last_run = 0.0

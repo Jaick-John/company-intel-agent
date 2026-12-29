@@ -42,6 +42,19 @@ def test_failed_start_is_reported_and_does_not_burn_the_cooldown(client, monkeyp
     assert client.post("/run").status_code == 502
 
 
+def test_run_ignores_stray_whitespace_in_pasted_settings(client, monkeypatch):
+    calls = []
+
+    def post(url, **kw):
+        calls.append((url, kw["headers"]["Authorization"]))
+        return httpx.Response(204, request=httpx.Request("POST", url))
+    monkeypatch.setattr(web.httpx, "post", post)
+    monkeypatch.setenv("GITHUB_TOKEN", " t\n")
+    monkeypatch.setenv("GITHUB_REPO", "me/repo ")
+    assert client.post("/run").status_code == 202
+    assert calls[0][1] == "Bearer t" and "/me/repo/actions/" in calls[0][0]
+
+
 def test_dashboard_escapes_company_data(client, conn):
     db.save_signals(conn, "acme.com", "<script>x</script>", "acme.com", [])
     page = client.get("/")
