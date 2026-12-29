@@ -193,8 +193,10 @@ def wikipedia(domain: str, client: httpx.Client) -> dict:
     if not hits:
         return signal("wikipedia", error="no Wikidata entry lists this website")
     qid = hits[0]["title"]
-    entity = wikidata(action="wbgetentities", ids=qid, props="descriptions|claims|sitelinks",
-                      languages="en")["entities"][qid]
+    found = wikidata(action="wbgetentities", ids=qid, props="descriptions|claims|sitelinks", languages="en")
+    if "error" in found:
+        return signal("wikipedia", error=f"Wikidata is not available ({found['error'].get('code')})")
+    entity = found["entities"][qid]
     facts = [entity.get("descriptions", {}).get("en", {}).get("value", "")]
     counts = [c["mainsnak"]["datavalue"]["value"]["amount"].lstrip("+")
               for c in entity.get("claims", {}).get("P1128", []) if "datavalue" in c["mainsnak"]]

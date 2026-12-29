@@ -32,7 +32,7 @@ Google Sheet -> GitHub Actions (about every 15 min, or on demand) -> Neon Postgr
 1. The pipeline reads the Sheet and picks rows that need work, up to five companies per run.
 2. It collects four signals. Chromium renders the homepage and the careers page. Wikipedia/Wikidata and Hacker News are looked up by the company's website, so a company with the same name cannot match.
 3. An LLM judges each criterion and must quote the signal it relies on.
-4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, the fit call is recomputed from what is left, quotes are widened to the full sentence, quotes with a date older than 12 months cannot prove growth (a year on its own is left to the model), and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
+4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, the fit call is recomputed from what is left, quotes are widened to the full sentence, quotes with a date older than 12 months cannot prove growth (a year on its own, or a rare date format, is left to the model), and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
 5. The verdict is saved in Postgres, then written to every Sheet row for that company.
 
 ### When things go wrong
@@ -76,7 +76,7 @@ Google Sheet -> GitHub Actions (about every 15 min, or on demand) -> Neon Postgr
 2. **Google:** create a Cloud project (no billing needed), enable the Google Sheets API, create a service account and download a JSON key. Create an empty Sheet and share it with the service account's email as Editor. The first run writes the headers.
 3. **LLMs:** create free API keys at OpenRouter and Groq. In OpenRouter's privacy settings, allow free endpoints that may train on inputs; otherwise the free model may be refused. Only public company data is sent.
 4. **GitHub:** push to a public repository with the default branch `main`. Add the Actions secrets `DATABASE_URL`, `SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `OPENROUTER_API_KEY` and `GROQ_API_KEY`. Optionally add the Actions variable `BOT_CONTACT`; without it the Wikipedia signal is skipped, because Wikimedia requires bots to give a contact.
-   For the second clock, create an environment named `timer` with a wait timer of 15 minutes, and put your repository name in `timer.yml`.
+   For the second clock, create an environment named `timer` with a wait timer of 15 minutes, put your repository name in `timer.yml`, and start the Timer workflow once by hand.
 5. **Render:** create a Blueprint from the repository. Set `DATABASE_URL`, `GITHUB_REPO` (`owner/repo`) and `GITHUB_TOKEN`, a fine-grained token limited to this repository with only Actions read and write permission.
 
 6. **First run:** wait for the CI workflow to publish the worker image, then start the Pipeline workflow by hand. Scheduled runs fail until the image and secrets exist.

@@ -36,8 +36,10 @@ PLAIN = str.maketrans("\u2018\u2019\u201c\u201d\u2011\u2013\u2014\u00a0", "''\"\
 LINK = re.compile(r"://|www\.|\b[\w-]+\.[a-z]{2,}/\w|(?-i:[\w-]\.(?!js\b)(?:[a-z]{2,}|[A-Z]{2,})\b)", re.I)
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
 # shortcut: a year on its own is not checked, because "since 2015" is not news.
-DATED = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.? (?:\d{{1,2}}(?:st|nd|rd|th)?,? )?(20\d\d)\b", re.I)
-ISO = re.compile(r"\b(20\d\d)-(\d\d)-\d\d\b")
+DATED = re.compile(r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)"
+                   r"(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\.?,?[ -](?:\d{1,2}(?:st|nd|rd|th)?,? )?"
+                   r"(20\d\d)\b", re.I)
+ISO = re.compile(r"\b(20\d\d)[-/](\d\d)[-/]\d\d")
 NUMERIC = re.compile(r"\b(\d\d?)[-/.](\d\d?)[-/.](20\d\d)\b")
 FALLBACK_QUESTION = "Which manual process takes your team the most time each week?"
 

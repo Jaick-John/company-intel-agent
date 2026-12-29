@@ -41,6 +41,8 @@ def normalize_domain(url: str) -> str | None:
     if not re.fullmatch(r"[a-z0-9._-]+", host):
         return None  # Other characters could change the Wikidata search.
     host = host.removeprefix("www.")
+    if "." not in host:
+        return None  # "www.com" leaves only "com".
     shared = host in SHARED_HOSTS or host.split(".", 1)[1] in SHARED_HOSTS - {"notion.site"}
     return None if shared and parts.path.strip("/") else host
 

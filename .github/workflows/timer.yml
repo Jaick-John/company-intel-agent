@@ -23,9 +23,16 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Stop if the wait is missing, or this would loop without a pause
-        run: test "$(gh api "repos/$GH_REPO/environments/timer" --jq '[.protection_rules[].wait_timer // 0] | add // 0')" -ge 2
+        run: |
+          for pause in 5 30 60; do
+            wait=$(gh api "repos/$GH_REPO/environments/timer" --jq '[.protection_rules[].wait_timer // 0] | add // 0') && break
+            sleep "$pause"
+          done
+          test "$wait" -ge 5
       - name: Start the pipeline
         continue-on-error: true
         run: gh workflow run pipeline.yml --ref main
       - name: Queue the next wait
-        run: gh workflow run timer.yml --ref main
+        run: | # A failure here would end the chain, so try more than once.
+          for pause in 5 30 60; do gh workflow run timer.yml --ref main && exit 0; sleep "$pause"; done
+          exit 1

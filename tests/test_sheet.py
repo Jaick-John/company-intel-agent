@@ -18,6 +18,7 @@ NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
     ("http://127.0.0.1/", None),
     ("ftp://acme.com", None),
     ("https://user:pw@acme.com", None),
+    ("www.com", None),
     ("ev.com|p31=q4830453", None), ("https://b\u00fccher.de", "xn--bcher-kva.de"),
     ("https://acme.com/" + "x" * 2000, None),
     ("http://[bad", None),

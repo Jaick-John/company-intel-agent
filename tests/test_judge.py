@@ -291,7 +291,8 @@ def test_nearly_empty_verdict_gets_a_second_opinion(keys):
     assert judge.judge(COMPANY, SIGNALS, client(second_is_down))["score"] == 0
 
 
-@pytest.mark.parametrize("style", ["%B %d, %Y", "%b %Y", "%B %dth, %Y", "%Y-%m-%d", "%d-%m-%Y", "%m/%d/%Y"])
+@pytest.mark.parametrize("style", ["%B %d, %Y", "%b %Y", "%B %dth, %Y", "%Y-%m-%d", "%d-%m-%Y", "%m/%d/%Y",
+                                   "%d-%b-%Y", "%Y/%m/%d", "%Y-%m-%dT10:00"])
 @pytest.mark.parametrize("days,result", [(30, "met"), (800, "unknown")])
 def test_old_date_on_any_page_does_not_prove_growth(days, result, style):
     day = (datetime.now(UTC) - timedelta(days=days)).strftime(style)
@@ -308,3 +309,8 @@ def test_company_named_like_a_domain_keeps_its_reasoning():
     assert reasoning("Monday.com sells to businesses.") == "Monday.com sells to businesses."
     for bad in ("See evil.com now.", "See monday.com.evil.io now.", "See monday.com/login now.", "See x-monday.com"):
         assert reasoning(bad) == "See the quoted evidence."
+
+
+def test_words_that_start_like_a_month_are_not_dates():
+    assert not judge._stale("Marketing 2024 and Junior 2024 roles, maybe 2024, decide 2024", "2025-12-30")
+    assert all(judge._stale(f"{day:%B} 2024", "2025-12-30") for day in (datetime(2024, m, 1) for m in range(1, 13)))
