@@ -53,7 +53,8 @@ def run():
             "Accept": "application/vnd.github+json"}).raise_for_status()
     except httpx.HTTPError as e:
         last_run = 0.0
-        raise HTTPException(502, "GitHub did not start the run. Try again shortly.") from e
+        reason = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
+        raise HTTPException(502, f"GitHub did not start the run ({reason}). Try again shortly.") from e
     return {"message": "Run started. New verdicts usually take a few minutes."}
 
 

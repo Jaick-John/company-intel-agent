@@ -37,7 +37,8 @@ def test_run_starts_the_workflow_then_cools_down(client, monkeypatch):
 def test_failed_start_is_reported_and_does_not_burn_the_cooldown(client, monkeypatch):
     monkeypatch.setattr(web.httpx, "post", lambda url, **kw: httpx.Response(
         403, request=httpx.Request("POST", url)))
-    assert client.post("/run").status_code == 502
+    failed = client.post("/run")
+    assert failed.status_code == 502 and "HTTP 403" in failed.json()["detail"]
     assert client.post("/run").status_code == 502
 
 
