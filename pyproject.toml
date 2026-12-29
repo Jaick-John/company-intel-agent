@@ -1,0 +1,8 @@
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+lint.select = ["E", "F", "I", "B", "UP", "S"]
+lint.per-file-ignores = { "tests/*" = ["S"] }

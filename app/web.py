@@ -1,0 +1,111 @@
+"""Public dashboard and API. The pipeline itself runs in GitHub Actions."""
+
+import os
+import threading
+import time
+from html import escape
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import HTMLResponse
+
+from app import db
+
+app = FastAPI(title="Company intelligence agent")
+
+COOLDOWN = 60
+lock = threading.Lock()
+last_run = 0.0  # shortcut: per-process, move to Postgres if the site runs more than one instance
+
+
+@app.get("/health")
+def health():
+    return {"ok": True}
+
+
+@app.get("/companies")
+def companies():
+    with db.connect() as conn:
+        return db.list_companies(conn)
+
+
+@app.get("/companies/{domain}")
+def company(domain: str):
+    with db.connect() as conn:
+        found = db.get_company(conn, domain.lower())
+    if not found:
+        raise HTTPException(404, "No company with that domain")
+    return found
+
+
+@app.post("/run", status_code=202)
+def run():
+    global last_run
+    with lock:
+        wait = int(last_run + COOLDOWN - time.time()) + 1
+        if wait > 0:
+            raise HTTPException(429, f"A run just started. Try again in {wait} seconds.", {"Retry-After": str(wait)})
+        last_run = time.time()
+    url = f"https://api.github.com/repos/{os.environ['GITHUB_REPO']}/actions/workflows/pipeline.yml/dispatches"
+    try:
+        httpx.post(url, json={"ref": "main"}, timeout=15, headers={
+            "Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}",
+            "Accept": "application/vnd.github+json"}).raise_for_status()
+    except httpx.HTTPError as e:
+        last_run = 0.0
+        raise HTTPException(502, "GitHub did not start the run. Try again shortly.") from e
+    return {"message": "Run started. New verdicts usually take a few minutes."}
+
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Company intelligence agent</title>
+<style>
+body {{ font: 16px/1.5 system-ui, sans-serif; color: #1c2126; max-width: 72rem; margin: 2rem auto; padding: 0 1rem }}
+h1 {{ font-size: 1.5rem; margin: 0 }}
+button {{ font: inherit; padding: .5rem 1rem; min-height: 44px; cursor: pointer }}
+.scroll {{ overflow-x: auto }}
+table {{ border-collapse: collapse; width: 100%; margin-top: 1rem }}
+th, td {{ text-align: left; vertical-align: top; padding: .6rem .75rem .6rem 0; border-bottom: 1px solid #d5dade }}
+td:last-child {{ min-width: 20rem }}
+</style></head><body>
+<h1>Company intelligence agent</h1>
+<p>Ranks companies as prospects for an AI automation service. Add a company to the Google Sheet, then start a run
+or wait for the next scheduled one.</p>
+<button id="run">Start a run</button> <span id="message" role="status"></span>
+<div class="scroll"><table>
+<thead><tr><th>Company</th><th>Fit</th><th>Score</th><th>Confidence</th><th>Why</th></tr></thead>
+<tbody>{rows}</tbody></table></div>
+<script>
+const button = document.getElementById("run"), message = document.getElementById("message");
+button.onclick = async () => {{
+  button.disabled = true;
+  message.textContent = "Starting...";
+  try {{
+    const r = await fetch("/run", {{ method: "POST" }}), body = await r.json();
+    message.textContent = body.message || body.detail;
+  }} catch {{ message.textContent = "Could not reach the server. Try again."; }}
+  button.disabled = false;
+}};
+</script></body></html>"""
+
+
+def render_row(c: dict) -> str:
+    link = f'<a href="/companies/{escape(c["domain"])}">{escape(c["name"])}</a>'
+    v = c["verdict"]
+    if not v:
+        return f'<tr><td>{link}</td><td colspan="4">Waiting for a verdict</td></tr>'
+    why = "".join(
+        f"<li>{escape(n.replace('_', ' '))}: {escape(x['result'].replace('_', ' '))}. {escape(x['reasoning'])}"
+        + "".join(f" <q>{escape(e['quote'])}</q> ({escape(e['source'])})" for e in x["evidence"]) + "</li>"
+        for n, x in v["criteria"].items())
+    return (f"<tr><td>{link}</td><td>{escape(v['fit'].replace('_', ' '))}</td><td>{v['score']}</td>"
+            f"<td>{v['confidence']}%</td><td><details><summary>{escape(v['follow_up_question'])}</summary>"
+            f"<p>{escape(v['note'])}</p><ul>{why}</ul></details></td></tr>")
+
+
+@app.get("/", response_class=HTMLResponse)
+def dashboard():
+    with db.connect() as conn:
+        found = db.list_companies(conn)
+    return PAGE.format(rows="".join(map(render_row, found)) or '<tr><td colspan="5">No companies yet</td></tr>')

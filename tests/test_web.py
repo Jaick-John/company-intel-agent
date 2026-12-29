@@ -1,0 +1,75 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import db, web
+
+
+@pytest.fixture
+def client(monkeypatch):
+    monkeypatch.setenv("GITHUB_TOKEN", "t")
+    monkeypatch.setenv("GITHUB_REPO", "me/repo")
+    monkeypatch.setattr(web, "last_run", 0.0)
+    return TestClient(web.app)
+
+
+def test_health_needs_no_database(client, monkeypatch):
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert client.get("/health").json() == {"ok": True}
+
+
+def test_run_starts_the_workflow_then_cools_down(client, monkeypatch):
+    calls = []
+
+    def post(url, **kw):
+        calls.append((url, kw))
+        return httpx.Response(204, request=httpx.Request("POST", url))
+    monkeypatch.setattr(web.httpx, "post", post)
+    assert client.post("/run").status_code == 202
+    second = client.post("/run")
+    assert second.status_code == 429 and int(second.headers["retry-after"]) > 0
+    assert len(calls) == 1 and "me/repo/actions/workflows/pipeline.yml" in calls[0][0]
+
+
+def test_failed_start_is_reported_and_does_not_burn_the_cooldown(client, monkeypatch):
+    monkeypatch.setattr(web.httpx, "post", lambda url, **kw: httpx.Response(
+        403, request=httpx.Request("POST", url)))
+    assert client.post("/run").status_code == 502
+    assert client.post("/run").status_code == 502
+
+
+def test_dashboard_escapes_company_data(client, conn):
+    db.save_signals(conn, "acme.com", "<script>x</script>", "acme.com", [])
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "<script>x" not in page.text and "&lt;script&gt;x" in page.text
+
+
+def test_query_endpoints(client, conn):
+    db.save_signals(conn, "acme.com", "Acme", "acme.com", [])
+    assert client.get("/companies").json()[0]["domain"] == "acme.com"
+    assert client.get("/companies/acme.com").json()["name"] == "Acme"
+    assert client.get("/companies/nope.com").status_code == 404
+
+
+def test_simultaneous_clicks_start_one_run(client, monkeypatch):
+    calls = []
+
+    def slow_post(url, **kw):
+        calls.append(url)
+        time.sleep(0.2)
+        return httpx.Response(204, request=httpx.Request("POST", url))
+    monkeypatch.setattr(web.httpx, "post", slow_post)
+    with ThreadPoolExecutor(8) as pool:
+        codes = [f.result().status_code for f in [pool.submit(client.post, "/run") for _ in range(8)]]
+    assert codes.count(202) == 1 and len(calls) == 1
+
+
+def test_first_connections_can_race_to_create_the_schema(conn):
+    conn.execute("drop table verdicts, signals, companies")
+    with ThreadPoolExecutor(8) as pool:
+        for f in [pool.submit(lambda: db.connect().close()) for _ in range(16)]:
+            f.result()

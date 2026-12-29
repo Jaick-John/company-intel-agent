@@ -1,0 +1,31 @@
+name: Pipeline
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *" # Off the hour, when GitHub delays fewer runs.
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: read
+concurrency:
+  group: pipeline # Only one run at a time; a second one waits.
+  cancel-in-progress: false
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Run the pipeline
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          SHEET_ID: ${{ secrets.SHEET_ID }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          BOT_CONTACT: ${{ vars.BOT_CONTACT }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker run --rm --init --ipc=host \
+            -e DATABASE_URL -e SHEET_ID -e GOOGLE_SERVICE_ACCOUNT_JSON \
+            -e OPENROUTER_API_KEY -e GROQ_API_KEY -e BOT_CONTACT \
+            "ghcr.io/${GITHUB_REPOSITORY,,}/worker:latest"

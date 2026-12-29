@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: company-intel-agent
+    runtime: docker
+    plan: free
+    autoDeployTrigger: commit # A failed pipeline run would block "checksPass".
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: GITHUB_REPO
+        sync: false
