@@ -10,7 +10,7 @@ The best prospect has heavy manual operations to automate, is growing, and can p
 
 | Criterion | Weight | Met when |
 |---|---|---|
-| Manual operations | 35 | It runs repetitive, high-volume operations such as support, data entry, documents or logistics |
+| Manual operations | 35 | It runs repetitive, high-volume operations such as support, data entry, documents or logistics. Not met if the company itself sells AI automation |
 | Growth | 25 | Current hiring, or funding or expansion in the last 12 months, suggests a growing workload |
 | Ability to pay | 25 | Size, customers, funding or revenue could support a purchase |
 | B2B | 15 | It sells mainly to businesses or runs business-scale operations |
@@ -32,13 +32,13 @@ Google Sheet -> GitHub Actions (every 15 min, or on demand) -> Neon Postgres -> 
 1. The pipeline reads the Sheet and picks rows that need work, up to five companies per run.
 2. It collects four signals. Chromium renders the homepage and the careers page. Wikipedia/Wikidata and Hacker News are looked up by the company's website, so a company with the same name cannot match.
 3. An LLM judges each criterion and must quote the signal it relies on.
-4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, the fit call is recomputed from what is left, quotes are widened to the full sentence, news older than 12 months cannot prove growth, and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
+4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, the fit call is recomputed from what is left, quotes are widened to the full sentence, quotes with a date older than 12 months cannot prove growth (a year on its own is left to the model), and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
 5. The verdict is saved in Postgres, then written to every Sheet row for that company.
 
 ### When things go wrong
 
 - **The first LLM finds almost nothing on readable pages:** the second LLM is asked, and the fuller verdict is kept.
-- **A site is down or blocks bots:** that signal is saved as failed and lowers confidence. Bot checks are never bypassed.
+- **A site is down or blocks bots:** that signal is saved as failed, named in the verdict, and can lower confidence. Bot checks are never bypassed.
 - **Both LLMs fail:** the signals are kept and only the judging is retried, after 1, 6 and 24 hours. Then the row becomes `failed`.
 - **No signal can be collected:** the company is collected again on the same schedule, and the Sheet says why.
 - **A page hangs the browser:** it runs in its own process, as a user who cannot read the secrets, and is killed after 90 seconds.

@@ -116,8 +116,8 @@ button.onclick = async () => {{
   }} catch {{ message.textContent = "Could not reach the server. Try again."; }}
   button.disabled = false;
 }};
-const settled = page => [...page.querySelectorAll("tbody tr")].map(r => r.textContent)
-  .filter(t => !t.includes("Waiting for a verdict")).join(), before = settled(document);
+const settled = page => [...page.querySelectorAll("tbody tr")].filter(r => r.querySelector("details"))
+  .map(r => r.textContent).join(), before = settled(document);
 let watching;
 function watch() {{
   clearInterval(watching);

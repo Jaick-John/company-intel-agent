@@ -291,9 +291,10 @@ def test_nearly_empty_verdict_gets_a_second_opinion(keys):
     assert judge.judge(COMPANY, SIGNALS, client(second_is_down))["score"] == 0
 
 
-@pytest.mark.parametrize("days,result", [(30, "met"), (500, "unknown")])
-def test_old_date_on_any_page_does_not_prove_growth(days, result):
-    day = f"{datetime.now(UTC) - timedelta(days=days):%B %d, %Y}"
+@pytest.mark.parametrize("style", ["%B %d, %Y", "%b %Y", "%B %dth, %Y", "%Y-%m-%d", "%d-%m-%Y", "%m/%d/%Y"])
+@pytest.mark.parametrize("days,result", [(30, "met"), (800, "unknown")])
+def test_old_date_on_any_page_does_not_prove_growth(days, result, style):
+    day = (datetime.now(UTC) - timedelta(days=days)).strftime(style)
     signals = [*SIGNALS[:1], sig("careers", f"{day} Acme appoints a new chief executive"), *SIGNALS[2:]]
     out = ground(signals, criteria=criteria(growth=crit("met", "careers", "Acme appoints a new chief executive")))
     assert out["criteria"]["growth"]["result"] == result

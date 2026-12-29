@@ -35,8 +35,10 @@ PLAIN = str.maketrans("\u2018\u2019\u201c\u201d\u2011\u2013\u2014\u00a0", "''\"\
 # Bare domains count too. A capital after the dot is a missing space, and Node.js is not a domain.
 LINK = re.compile(r"://|www\.|\b[\w-]+\.[a-z]{2,}/\w|(?-i:[\w-]\.(?!js\b)(?:[a-z]{2,}|[A-Z]{2,})\b)", re.I)
 MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
-# shortcut: dates like 06-11-2025 are not checked, because the order of day and month is unclear.
-DATED = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.? (?:\d{{1,2}},? )?(20\d\d)\b", re.I)
+# shortcut: a year on its own is not checked, because "since 2015" is not news.
+DATED = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.? (?:\d{{1,2}}(?:st|nd|rd|th)?,? )?(20\d\d)\b", re.I)
+ISO = re.compile(r"\b(20\d\d)-(\d\d)-\d\d\b")
+NUMERIC = re.compile(r"\b(\d\d?)[-/.](\d\d?)[-/.](20\d\d)\b")
 FALLBACK_QUESTION = "Which manual process takes your team the most time each week?"
 
 # The last number limits characters per signal; Groq allows only 8K tokens per minute.
@@ -122,8 +124,11 @@ def _find_quote(quote: str, text: str) -> str | None:
 
 
 def _stale(quote: str, oldest: str) -> bool:
-    """Say whether every written-out date in the quote is too old to show growth now."""
+    """Say whether every date in the quote is too old to show growth now."""
     dates = [f"{year}-{MONTHS.index(month.lower()) + 1:02}" for month, year in DATED.findall(quote)]
+    dates += [f"{year}-{month}" for year, month in ISO.findall(quote)]
+    # Day and month can be in either order, so take the later possible month.
+    dates += [f"{year}-{max(n for n in (int(a), int(b), 0) if n <= 12):02}" for a, b, year in NUMERIC.findall(quote)]
     return bool(dates) and max(dates) < oldest[:7]
 
 

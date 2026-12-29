@@ -123,7 +123,7 @@ def test_database_outage_is_explained(client, monkeypatch):
 
 
 def test_page_says_when_a_new_verdict_arrives():
-    waiting = "<tr><td>Acme</td><td>Waiting for a verdict</td></tr>"
+    waiting = "<tr><td>Acme</td><td>No verdict yet</td></tr>"
     shown = {"rows": ""}
 
     def serve(route):
@@ -143,7 +143,7 @@ def test_page_says_when_a_new_verdict_arrives():
         with page.expect_response("http://site.test/"):
             page.clock.run_for(20_000)
         assert page.inner_text("#message") == "Run started."
-        shown["rows"] = "<tr><td>Acme</td><td>fit</td></tr>"
+        shown["rows"] = "<tr><td>Acme</td><td>fit<details></details></td></tr>"
         page.clock.run_for(20_000)
         page.get_by_text("New results are ready").wait_for()
         browser.close()
