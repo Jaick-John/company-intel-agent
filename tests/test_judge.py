@@ -256,3 +256,21 @@ def test_reasoning_may_mention_the_twelve_month_rule_and_today():
     signals = [SIGNALS[0], sig("careers", "We are hiring many operations associates now."), *SIGNALS[2:]]
     fine["evidence"][0]["quote"] = "hiring many operations associates"
     assert ground(signals, criteria=criteria(growth=fine))["criteria"]["growth"]["reasoning"] == fine["reasoning"]
+
+
+@pytest.mark.parametrize("quote", ["hiring 12 operations associates.", '"hiring 12 operations associates..."'])
+def test_punctuation_added_around_a_quote_does_not_reject_it(quote):
+    assert ground(criteria=criteria(growth=crit("met", "careers", quote)))["criteria"]["growth"]["result"] == "met"
+
+
+def test_nearly_empty_verdict_gets_a_second_opinion(keys):
+    unknown = {"result": "unknown", "reasoning": "?", "evidence": []}
+    empty = {**VERDICT, "criteria": dict.fromkeys(judge.CRITERIA, unknown)}
+
+    def handler(req):
+        return reply(json.dumps(empty if "openrouter" in req.url.host else VERDICT))
+    assert judge.judge(COMPANY, SIGNALS, client(handler))["score"] == 100
+
+    def second_is_down(req):
+        return reply(json.dumps(empty)) if "openrouter" in req.url.host else httpx.Response(500)
+    assert judge.judge(COMPANY, SIGNALS, client(second_is_down))["score"] == 0

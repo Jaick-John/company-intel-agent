@@ -1,6 +1,7 @@
 """Turn signals into a verdict, then check in code that the evidence is real."""
 
 import json
+import logging
 import os
 import re
 import time
@@ -12,12 +13,17 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, ValidationError
 
 from app.db import clean
 
+log = logging.getLogger("judge")
+
 CRITERIA = {
-    "manual_operations": (35, "Visible repetitive, high-volume manual work that AI automation could take over: "
+    "manual_operations": (35, "Runs repetitive, high-volume operations that AI automation could take over: "
                               "support, data entry, document handling, scheduling, back office, logistics. "
+                              "Operations at scale count (many shipments, orders, claims, tickets or field staff), "
+                              "even if the page does not call the work manual. "
                               "Not met if the company itself sells AI automation."),
     "growth": (25, "Hiring, funding, new markets or products, or other signs that workload is growing now. "
-                   "Only openings or events from the last 12 months count."),
+                   "News must be from the last 12 months. A careers page is current, so openings or a statement "
+                   "that they are hiring count unless they show an older date."),
     "ability_to_pay": (25, "Enough size, customers, funding or revenue to buy an automation service."),
     "b2b": (15, "Sells mainly to businesses, or runs business-scale operations."),
 }
@@ -98,7 +104,7 @@ Rules:
 
 def _find_quote(quote: str, text: str) -> str | None:
     """Return the full sentence or line around a quote, so a dropped "not" stays visible."""
-    words = quote.translate(PLAIN).split()
+    words = quote.translate(PLAIN).strip(" \"'.\u2026").split()  # Models add quote marks and full stops.
     if len(" ".join(words)) < MIN_QUOTE:
         return None
     match = re.search(r"\s+".join(map(re.escape, words)), text.translate(PLAIN), re.I)
@@ -175,6 +181,10 @@ def _ask(client: httpx.Client, url: str, key: str, payload: dict) -> str:
     return json.loads(body)["choices"][0]["message"]["content"] or ""
 
 
+def _known(verdict: dict) -> int:
+    return sum(c["result"] != "unknown" for c in verdict["criteria"].values())
+
+
 def judge(company: dict, signals: list[dict], client: httpx.Client | None = None) -> dict:
     usable = [s for s in signals if s["ok"]]
     if not usable:
@@ -182,7 +192,7 @@ def judge(company: dict, signals: list[dict], client: httpx.Client | None = None
 
     missing = "\n".join(f"- {s['source']}: {s['error']}" for s in signals if not s["ok"]) or "none"
     client = client or httpx.Client(timeout=60)
-    errors = []
+    errors, best = [], None
     for url, key, model, extra, limit in PROVIDERS:
         body = "\n\n".join(f"<signal source=\"{s['source']}\">\n{s['text'][:limit]}\n</signal>" for s in usable)
         prompt = (f"Today: {datetime.now(UTC).date()}\nCompany: {company['name'][:200]} ({company['domain']})\n\n"
@@ -195,7 +205,15 @@ def judge(company: dict, signals: list[dict], client: httpx.Client | None = None
         for last_try in (False, True):
             try:
                 verdict = Verdict.model_validate_json(_ask(client, url, key, payload))
-                return {**ground(verdict, signals), "model": model}
+                if errors:
+                    log.warning("%s: judged by %s after %s", company["domain"], model, "; ".join(errors))
+                found = {**ground(verdict, signals), "model": model}
+                if best is None or _known(found) > _known(best):
+                    best = found
+                if _known(best) >= 2 or not any(s["source"] == "homepage" for s in usable):
+                    return best
+                errors.append(f"{model}: nearly every criterion unknown")
+                break  # The pages were readable, so ask the next model for a second opinion.
             except httpx.HTTPStatusError as e:
                 errors.append(f"{model}: HTTP {e.response.status_code}")
                 wait = e.response.headers.get("retry-after", "")
@@ -205,4 +223,6 @@ def judge(company: dict, signals: list[dict], client: httpx.Client | None = None
             except (httpx.HTTPError, ValidationError, KeyError, IndexError, TypeError, ValueError) as e:
                 errors.append(f"{model}: {type(e).__name__}")
                 break
+    if best:
+        return best
     raise JudgeError("; ".join(errors))

@@ -8,8 +8,8 @@ The best prospect has heavy manual operations to automate, is growing, and can p
 
 | Criterion | Weight | Met when |
 |---|---|---|
-| Manual operations | 35 | There is visible repetitive, high-volume work such as support, data entry, documents or logistics |
-| Growth | 25 | Hiring, funding or expansion in the last 12 months suggests a growing workload |
+| Manual operations | 35 | It runs repetitive, high-volume operations such as support, data entry, documents or logistics |
+| Growth | 25 | Current hiring, or funding or expansion in the last 12 months, suggests a growing workload |
 | Ability to pay | 25 | Size, customers, funding or revenue could support a purchase |
 | B2B | 15 | It sells mainly to businesses or runs business-scale operations |
 
@@ -31,6 +31,7 @@ Google Sheet -> GitHub Actions (every 15 min, or on demand) -> Neon Postgres -> 
 
 ### When things go wrong
 
+- **The first LLM finds almost nothing on readable pages:** the second LLM is asked, and the fuller verdict is kept.
 - **A site is down or blocks bots:** that signal is saved as failed and lowers confidence. Bot checks are never bypassed.
 - **Both LLMs fail:** the signals are kept and only the judging is retried, after 1, 6 and 24 hours. Then the row becomes `failed`.
 - **No signal can be collected:** the company is collected again on the same schedule, and the Sheet says why.
