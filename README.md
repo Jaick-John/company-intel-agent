@@ -1,5 +1,7 @@
 # Company intelligence agent
 
+**Live app:** https://company-intel-agent.onrender.com (free hosting; the first visit can take about a minute)
+
 Add a company to a Google Sheet and get back a judgment: is it a good prospect for an AI automation service, how sure are we, what is the evidence, and what should we ask next?
 
 ## What "fit" means
