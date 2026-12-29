@@ -6,7 +6,9 @@ RUN pip install --no-cache-dir -r requirements.txt && useradd --create-home runn
 
 # Runs the pipeline in GitHub Actions, where there is enough memory for Chromium.
 FROM base AS worker
-RUN playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
+# Playwright's bundled Node needs libatomic1, which the slim image lacks.
+RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
+    && playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
 COPY app app
 USER runner
 CMD ["python", "-m", "app.pipeline"]
