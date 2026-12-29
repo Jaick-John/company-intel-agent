@@ -260,3 +260,9 @@ def test_newest_row_is_never_starved_by_a_backlog(world):
     sheet = FakeSheet(*[(f"C{i}", f"c{i}.com", "") for i in range(50)])
     world.run(sheet)
     assert sheet.status(49) == "done" and len(set(world.collected)) == pipeline.BATCH
+
+
+def test_many_invalid_rows_are_marked_in_parts_and_do_not_block_a_company(world):
+    sheet = FakeSheet(*[("Junk", "x", "") for _ in range(300)], ("Acme", "acme.com", ""))
+    world.run(sheet)
+    assert [r["Status"] for r in sheet.data].count("needs website") == 200 and sheet.status(300) == "done"

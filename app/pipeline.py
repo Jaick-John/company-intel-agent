@@ -85,8 +85,8 @@ def run(sheet, connect, collect, judge, now: datetime) -> int:
                 waiting.setdefault(domain, []).append(row)
             else:
                 invalid.append(row)
-    if invalid:
-        sheet.write_rows(invalid, {**BLANK, "Status": "needs website"})
+    if invalid:  # In parts, or Google could refuse a very large update and stop every run.
+        sheet.write_rows(invalid[-200:], {**BLANK, "Status": "needs website"})
     if not waiting:
         log.info("nothing to do")
         return 0  # Leaves Postgres asleep, which saves free compute hours.
