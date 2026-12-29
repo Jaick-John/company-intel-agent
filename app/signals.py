@@ -25,7 +25,9 @@ JOB_BOARDS = ("greenhouse.io", "lever.co", "ashbyhq.com", "workable.com", "mywor
 BROWSER_ENV = {"PATH", "HOME", "LANG", "PLAYWRIGHT_BROWSERS_PATH", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT",
                "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PROGRAMFILES"}
 BROWSER_SECONDS = 90
-BLOCKED = re.compile(r"just a moment|attention required|verify you are human|access denied|captcha", re.I)
+BLOCKED = re.compile(r"just a moment|attention required|verify you are human|access denied|"
+                     r"(complete|solve|enter) the captcha", re.I)
+PARKED = re.compile(r"\b(domain|\.[a-z]{2,}) (name )?(is|may be) for sale\b|buy this domain", re.I)
 MIN_TEXT = 100
 
 
@@ -56,9 +58,11 @@ def _read(page, source: str, url: str, limit: int) -> dict:
         if response and response.status >= 400:
             return signal(source, page.url, error=f"HTTP {response.status}")
         lines = (" ".join(line.split()) for line in page.inner_text("body", timeout=5_000).splitlines())
-        text = "\n".join(filter(None, lines))
+        text = "\n".join(dict.fromkeys(filter(None, lines)))  # Repeated lines would crowd out the rest.
         if BLOCKED.search(page.title()) or (len(text) < 1500 and BLOCKED.search(text)):
             return signal(source, page.url, error="bot check or access block; not bypassed")
+        if len(text) < 1500 and PARKED.search(text):
+            return signal(source, page.url, error="the domain is for sale")
         if len(text) < MIN_TEXT:
             return signal(source, page.url, error="almost no text on the page")
         return signal(source, page.url, f"{page.title()}\n{text}"[:limit])

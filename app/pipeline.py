@@ -7,8 +7,8 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from app import db
-from app.judge import JudgeError, judge
-from app.sheet import OUTPUTS, Sheet, needs_work, normalize_domain
+from app.judge import CRITERIA, JudgeError, judge
+from app.sheet import OUTPUTS, Sheet, is_rerun, needs_work, normalize_domain
 from app.signals import collect
 
 log = logging.getLogger("pipeline")
@@ -19,16 +19,12 @@ RETRY_HOURS = [1, 6, 24]
 BLANK = {"Status": "", **dict.fromkeys(OUTPUTS, "")}
 
 
-def is_rerun(row: dict) -> bool:
-    return row["Status"].strip().lower() == "rerun"
-
-
 def retry_after(due: datetime) -> str:
     return f"retry after {due.isoformat(timespec='seconds')}"
 
 
 def to_cells(verdict: dict, now: datetime) -> dict:
-    criteria = verdict["criteria"].items()
+    criteria = [(n, verdict["criteria"][n]) for n in CRITERIA if n in verdict["criteria"]]  # Postgres reorders keys.
     reasoning = [f"{n.replace('_', ' ')}: {c['result'].replace('_', ' ')}. {c['reasoning']}" for n, c in criteria]
     evidence = [f'[{e["source"]}] "{e["quote"]}"' for _, c in criteria for e in c["evidence"]]
     return {
@@ -46,7 +42,7 @@ def process(conn, sheet, domain: str, rows: list[dict], sites: set[str], collect
     rerun = any(is_rerun(r) for r in rows)
     changed = bool(state) and state["website"] not in sites
     if changed or any(r["Processed URL"] and normalize_domain(r["Processed URL"]) != domain for r in rows):
-        sheet.write_domain(domain, BLANK)  # The old verdict was about another website.
+        sheet.write_domain(domain, BLANK, sites, rerun)  # The old verdict was about another website.
 
     # An unsynced verdict goes to the Sheet before a rerun counts, or a failed write would repeat the rerun.
     finished = state and state["state"] == "done" and not changed and not (rerun and state["synced"])
@@ -68,10 +64,10 @@ def process(conn, sheet, domain: str, rows: list[dict], sites: set[str], collect
                 values = {"Status": retry_after(now + timedelta(hours=RETRY_HOURS[attempts - 1]))}
             if changed or not state["verdict_run"]:
                 values["Reasoning"] = f"No verdict yet. {e}"
-            sheet.write_domain(domain, values)
+            sheet.write_domain(domain, values, sites, rerun)
             return
         db.save_verdict(conn, domain, verdict)
-    sheet.write_domain(domain, to_cells(db.current_verdict(conn, domain), now))
+    sheet.write_domain(domain, to_cells(db.current_verdict(conn, domain), now), sites, rerun)
     db.mark_synced(conn, domain)
 
 
@@ -104,6 +100,8 @@ def run(sheet, connect, collect, judge, now: datetime) -> int:
             log.info("time budget reached; the rest wait for the next run")
             break
         try:
+            if conn.closed:
+                conn = connect()
             process(conn, sheet, domain, rows, sites[domain], collect, judge, now)
             log.info("%s: processed", domain)
         except Exception:
@@ -112,7 +110,8 @@ def run(sheet, connect, collect, judge, now: datetime) -> int:
             if any(is_rerun(r) for r in rows):
                 continue  # Overwriting the status would lose the request.
             try:
-                sheet.write_domain(domain, {"Status": retry_after(now + timedelta(minutes=15))})
+                sheet.write_domain(domain, {"Status": retry_after(now + timedelta(minutes=15))},
+                                   sites[domain], rerun=False)
             except Exception:
                 log.exception("%s: could not write the retry status", domain)
     return errors

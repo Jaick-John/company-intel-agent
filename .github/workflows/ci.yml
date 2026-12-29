@@ -4,6 +4,7 @@ on:
   pull_request:
 permissions:
   contents: read
+concurrency: ci-${{ github.ref }} # Stops an older build from replacing a newer image.
 jobs:
   test:
     runs-on: ubuntu-latest

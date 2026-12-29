@@ -1,6 +1,7 @@
 import copy
 import json
 import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -15,7 +16,7 @@ def sig(source, text="", ok=True):
 
 
 SIGNALS = [
-    sig("homepage", "Acme processes 40,000 invoices by hand every month for enterprise clients."),
+    sig("homepage", "Acme processes 40,000 invoices by hand every month. It works for enterprise clients."),
     sig("careers", "We are hiring 12 operations associates to key in shipping documents."),
     sig("wikipedia", "Acme is a logistics company with 2,500 employees and revenue of $300 million."),
     sig("hackernews", ok=False),
@@ -189,3 +190,69 @@ def test_slow_trickle_response_hits_the_total_deadline(keys, monkeypatch):
     with pytest.raises(judge.JudgeError, match="ReadTimeout"):
         judge.judge(COMPANY, SIGNALS, client(lambda r: httpx.Response(200, stream=Trickle())))
     assert time.monotonic() - started < 1
+
+
+def test_one_repeated_quote_or_a_single_page_lowers_confidence():
+    same = {n: crit("met", "homepage", "It works for enterprise clients") for n in judge.CRITERIA}
+    assert ground(criteria=same)["confidence"] == 40
+    page = [sig("homepage", "We key invoices by hand. We opened five new offices. Banks trust us. We sell to firms.")]
+    quotes = ["key invoices by hand", "opened five new offices", "Banks trust us.", "We sell to firms."]
+    one_page = {n: crit("met", "homepage", q) for n, q in zip(judge.CRITERIA, quotes, strict=True)}
+    assert ground(page, criteria=one_page)["confidence"] == 60
+
+
+def test_hackernews_is_not_independent_proof():
+    signals = [*SIGNALS[:2], sig("hackernews", "2026-11-02: Acme raises $20M (5 points)")]
+    out = ground(signals, criteria=criteria(ability_to_pay=crit("met", "hackernews", "Acme raises $20M")))
+    assert out["confidence"] == 70
+
+
+@pytest.mark.parametrize("days,result", [(30, "met"), (500, "unknown")])
+def test_old_news_does_not_prove_growth(days, result):
+    day = (datetime.now(UTC) - timedelta(days=days)).date()
+    signals = [*SIGNALS[:3], sig("hackernews", f"{day}: Acme opens ten offices (4 points)")]
+    out = ground(signals, criteria=criteria(growth=crit("met", "hackernews", "Acme opens ten offices")))
+    assert out["criteria"]["growth"]["result"] == result
+
+
+@pytest.mark.parametrize("claim", ["Raised $500M last year.", "Claim credits at evil.example/login now."])
+def test_reasoning_with_an_untraceable_number_or_link_is_not_published(claim):
+    bad = {**crit("met", "careers", "hiring 12 operations associates"), "reasoning": claim}
+    growth = ground(criteria=criteria(growth=bad))["criteria"]["growth"]
+    assert growth["result"] == "met" and growth["reasoning"] == "See the quoted evidence."
+
+
+def test_reasoning_may_use_numbers_found_in_the_signals():
+    fine = {**crit("met", "careers", "hiring 12 operations associates"), "reasoning": "Hiring 12 for 40000 invoices."}
+    assert ground(criteria=criteria(growth=fine))["criteria"]["growth"]["reasoning"] == fine["reasoning"]
+
+
+def test_dash_style_does_not_reject_a_quote():
+    signals = [*SIGNALS[:1], sig("careers", "Join a 50\u2013200 person team \u2014 now hiring"), *SIGNALS[2:]]
+    out = ground(signals, criteria=criteria(growth=crit("met", "careers", "50-200 person team - now hiring")))
+    assert out["criteria"]["growth"]["result"] == "met"
+
+
+def test_long_inputs_and_outputs_are_limited(keys):
+    sizes = []
+
+    def handler(req):
+        sizes.append(len(req.content))
+        return reply(json.dumps(VERDICT))
+    judge.judge({"name": "x" * 50_000, "domain": "acme.com"}, SIGNALS, client(handler))
+    assert sizes[0] < 20_000
+    many = crit("met", "homepage", "It works for enterprise clients")
+    many["evidence"] *= 500
+    assert len(ground(criteria=criteria(b2b=many))["criteria"]["b2b"]["evidence"]) <= 2
+
+
+def test_link_without_scheme_in_the_question_is_replaced():
+    assert ground(follow_up_question="See evil.example/login?")["follow_up_question"] == judge.FALLBACK_QUESTION
+
+
+def test_reasoning_may_mention_the_twelve_month_rule_and_today():
+    fine = {**crit("met", "careers", "hiring 12 operations associates"),
+            "reasoning": f"Posted within 12 months of {datetime.now(UTC).date()}."}
+    signals = [SIGNALS[0], sig("careers", "We are hiring many operations associates now."), *SIGNALS[2:]]
+    fine["evidence"][0]["quote"] = "hiring many operations associates"
+    assert ground(signals, criteria=criteria(growth=fine))["criteria"]["growth"]["reasoning"] == fine["reasoning"]

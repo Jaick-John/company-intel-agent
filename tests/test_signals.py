@@ -30,6 +30,9 @@ PAGES = {
     "/sockets": "<p>" + "We move freight for manufacturers. " * 10 + "</p><script>new WebSocket('ws://'"
                 " + location.host.replace('127.0.0.1', 'localhost') + '/ws')</script>",
     "/thin": "<p>hi</p>",
+    "/for-sale": "<p>acme.com is for sale! Buy this domain today. " + "Fast transfer and support. " * 5 + "</p>",
+    "/recaptcha": "<p>" + "We move freight for manufacturers. " * 5 + "Protected by reCAPTCHA.</p>",
+    "/repeats": "<p>Beware of fake job offers.</p>" * 400 + "<p>" + "We move freight for manufacturers. " * 5 + "</p>",
 }
 
 
@@ -74,7 +77,7 @@ def test_browser_reads_homepage_and_follows_careers_link(site, allow_local):
 
 
 @pytest.mark.parametrize("path,error", [
-    ("/blocked", "bot check"), ("/thin", "almost no text"), ("/gone", "404")])
+    ("/blocked", "bot check"), ("/for-sale", "for sale"), ("/thin", "almost no text"), ("/gone", "404")])
 def test_unusable_page_is_a_failed_signal(site, allow_local, path, error):
     home = by_source(signals.browse(site + path))["homepage"]
     assert not home["ok"] and error in home["error"] and home["text"] == ""
@@ -173,3 +176,12 @@ def test_browser_process_does_not_receive_secrets(monkeypatch):
 def test_browser_runs_end_to_end_in_its_own_process():
     got = by_source(signals.browse_safely("http://127.0.0.1:9/"))
     assert "public" in got["homepage"]["error"]
+
+
+def test_ordinary_recaptcha_notice_is_not_a_block(site, allow_local):
+    assert by_source(signals.browse(site + "/recaptcha"))["homepage"]["ok"]
+
+
+def test_repeated_lines_do_not_crowd_out_the_page(site, allow_local):
+    text = by_source(signals.browse(site + "/repeats"))["homepage"]["text"]
+    assert text.count("fake job offers") == 1 and "move freight" in text

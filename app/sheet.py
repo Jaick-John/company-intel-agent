@@ -16,7 +16,7 @@ HEADERS = ["Company", "Website", "Status", *OUTPUTS, "Processed URL"]
 SHARED_HOSTS = {
     "linkedin.com", "facebook.com", "instagram.com", "x.com", "twitter.com", "youtube.com", "github.com",
     "crunchbase.com", "medium.com", "linktr.ee", "docs.google.com", "sites.google.com",
-    "notion.site", "tinyurl.com", "bit.ly",
+    "notion.site", "tinyurl.com", "bit.ly", "play.google.com", "apps.apple.com", "wellfound.com", "g.page",
 }
 
 
@@ -38,6 +38,10 @@ def normalize_domain(url: str) -> str | None:
     host = host.removeprefix("www.")
     shared = host in SHARED_HOSTS or host.split(".", 1)[1] in SHARED_HOSTS - {"notion.site"}
     return None if shared and parts.path.strip("/") else host
+
+
+def is_rerun(row: dict) -> bool:
+    return row["Status"].strip().lower() == "rerun"
 
 
 def needs_work(row: dict, now: datetime) -> bool:
@@ -90,6 +94,9 @@ class Sheet:
             # RAW keeps scraped or model text from running as a formula.
             self.ws.batch_update(cells, value_input_option="RAW")
 
-    def write_domain(self, domain: str, values: dict) -> None:
-        """Re-read first: people may have moved rows while the company was being processed."""
-        self.write_rows([r for r in self.rows() if normalize_domain(r["Website"]) == domain], values)
+    def write_domain(self, domain: str, values: dict, sites: set[str], rerun: bool) -> None:
+        """Re-read first: people may have moved or edited rows while the company was being processed.
+
+        Rows edited since the run began are left alone, so the next run picks them up."""
+        self.write_rows([r for r in self.rows() if normalize_domain(r["Website"]) == domain
+                         and r["Website"].strip() in sites and (rerun or not is_rerun(r))], values)

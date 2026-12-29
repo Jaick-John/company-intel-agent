@@ -68,7 +68,8 @@ def test_write_domain_updates_every_matching_row_as_raw_text():
         ["other.com", "Other"],
         ["www.acme.com/x", "Acme again"],
     ])
-    Sheet(ws).write_domain("acme.com", {"Status": "done", "Reasoning": "=IMPORTXML(1)"})
+    Sheet(ws).write_domain("acme.com", {"Status": "done", "Reasoning": "=IMPORTXML(1)"},
+                           {"https://acme.com", "www.acme.com/x"}, rerun=False)
     data, option = ws.calls[0]
     assert option == "RAW"
     cells = {d["range"]: d["values"][0][0] for d in data}

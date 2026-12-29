@@ -4,7 +4,7 @@ import pytest
 
 from app import db, pipeline
 from app.judge import JudgeError
-from app.sheet import normalize_domain
+from app.sheet import Sheet
 
 NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
 VERDICT = {
@@ -15,7 +15,7 @@ VERDICT = {
 }
 
 
-class FakeSheet:
+class FakeSheet(Sheet):
     def __init__(self, *rows):
         self.data = [{"Company": c, "Website": w, "Status": s, "Processed URL": ""} for c, w, s in rows]
         self.broken = False
@@ -28,9 +28,6 @@ class FakeSheet:
             raise RuntimeError("sheet down")
         for r in rows:
             self.data[r["_row"] - 2].update(values, **{"Processed URL": r["Website"]})
-
-    def write_domain(self, domain, values):
-        self.write_rows([r for r in self.rows() if normalize_domain(r["Website"]) == domain], values)
 
     def status(self, i=0):
         return self.data[i]["Status"]
@@ -225,3 +222,35 @@ def test_unreachable_company_is_collected_again_then_fails_with_a_reason(world):
         assert len(world.collected) == n
         now += timedelta(days=2)
     assert sheet.status() == "failed" and "No public evidence" in sheet.data[0]["Reasoning"]
+
+
+@pytest.mark.parametrize("edit", [{"Website": "http://acme.com/new"}, {"Status": "rerun"}])
+def test_edit_during_a_run_is_picked_up_by_the_next_run(world, edit):
+    sheet = FakeSheet(("Acme", "https://acme.com/old", ""))
+
+    def judge_while_someone_edits(company, signals):
+        if not world.judged:
+            sheet.data[0].update(edit)
+        return world.judge(company, signals)
+    for _ in range(2):
+        pipeline.run(sheet, lambda: world.conn, world.collect, judge_while_someone_edits, NOW)
+    assert world.judged == 2 and sheet.status() == "done"
+
+
+def test_lost_database_connection_does_not_fail_the_rest(world):
+    sheet = FakeSheet(*[(f"C{i}", f"c{i}.com", "") for i in range(3)])
+    dying = db.connect()
+
+    def collect(domain, website):
+        dying.close()
+        return world.collect(domain, website)
+    conns = iter([dying, world.conn])
+    assert pipeline.run(sheet, lambda: next(conns), collect, world.judge, NOW) == 1
+    assert [sheet.status(i) for i in range(3)].count("done") == 2
+
+
+def test_criteria_are_listed_by_weight():
+    c = {"result": "met", "reasoning": "R.", "evidence": []}
+    names = ["b2b", "growth", "ability_to_pay", "manual_operations"]  # The order Postgres returns.
+    cells = pipeline.to_cells({**VERDICT, "criteria": dict.fromkeys(names, c)}, NOW)
+    assert cells["Reasoning"].startswith("manual operations")

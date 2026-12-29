@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 
 from app import db
+from app.judge import CRITERIA
 
 app = FastAPI(title="Company intelligence agent")
 
@@ -69,13 +70,22 @@ button {{ font: inherit; padding: .5rem 1rem; min-height: 44px; cursor: pointer 
 table {{ border-collapse: collapse; width: 100%; margin-top: 1rem }}
 th, td {{ text-align: left; vertical-align: top; padding: .6rem .75rem .6rem 0; border-bottom: 1px solid #d5dade }}
 td:last-child {{ min-width: 20rem }}
+@media (max-width: 40rem) {{
+  thead {{ position: absolute; clip-path: inset(50%) }}
+  tr, td {{ display: block }}
+  tr {{ border-bottom: 1px solid #d5dade; padding: .5rem 0 }}
+  td {{ border: 0; padding: .15rem 0 }}
+  td:last-child {{ min-width: 0 }}
+  td[data-label]::before {{ content: attr(data-label) ": "; color: #4a545e }}
+}}
 </style></head><body>
 <h1>Company intelligence agent</h1>
-<p>Ranks companies as prospects for an AI automation service. Add a company to the Google Sheet, then start a run
-or wait for the next scheduled one.</p>
+<p>Ranks companies as prospects for an AI automation service. A good fit has heavy manual operations to automate,
+is growing and can pay. Add a company to the Google Sheet, then start a run or wait for the next scheduled one.
+Developers can use the <a href="/docs">API</a>.</p>
 <button id="run">Start a run</button> <span id="message" role="status"></span>
 <div class="scroll"><table>
-<thead><tr><th>Company</th><th>Fit</th><th>Score</th><th>Confidence</th><th>Why</th></tr></thead>
+<thead><tr><th>Company</th><th>Fit</th><th>Score</th><th>Confidence</th><th>What to ask, and why</th></tr></thead>
 <tbody>{rows}</tbody></table></div>
 <script>
 const button = document.getElementById("run"), message = document.getElementById("message");
@@ -95,13 +105,15 @@ def render_row(c: dict) -> str:
     link = f'<a href="/companies/{escape(c["domain"])}">{escape(c["name"])}</a>'
     v = c["verdict"]
     if not v:
-        return f'<tr><td>{link}</td><td colspan="4">Waiting for a verdict</td></tr>'
+        status = "No verdict after several tries" if c["state"] == "failed" else "Waiting for a verdict"
+        return f'<tr><td>{link}</td><td colspan="4">{status}</td></tr>'
     why = "".join(
         f"<li>{escape(n.replace('_', ' '))}: {escape(x['result'].replace('_', ' '))}. {escape(x['reasoning'])}"
         + "".join(f" <q>{escape(e['quote'])}</q> ({escape(e['source'])})" for e in x["evidence"]) + "</li>"
-        for n, x in v["criteria"].items())
-    return (f"<tr><td>{link}</td><td>{escape(v['fit'].replace('_', ' '))}</td><td>{v['score']}</td>"
-            f"<td>{v['confidence']}%</td><td><details><summary>{escape(v['follow_up_question'])}</summary>"
+        for n in CRITERIA if (x := v["criteria"].get(n)))
+    cells = {"Fit": escape(v["fit"].replace("_", " ")), "Score": v["score"], "Confidence": f"{v['confidence']}%"}
+    facts = "".join(f'<td data-label="{k}">{x}</td>' for k, x in cells.items())
+    return (f"<tr><td>{link}</td>{facts}<td><details><summary>{escape(v['follow_up_question'])}</summary>"
             f"<p>{escape(v['note'])}</p><ul>{why}</ul></details></td></tr>")
 
 

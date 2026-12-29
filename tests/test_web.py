@@ -87,3 +87,10 @@ def test_first_connections_can_race_to_create_the_schema(conn):
     with ThreadPoolExecutor(8) as pool:
         for f in [pool.submit(lambda: db.connect().close()) for _ in range(16)]:
             f.result()
+
+
+def test_dashboard_explains_fit_and_shows_failed_companies(client, conn):
+    db.save_signals(conn, "acme.com", "Acme", "acme.com", [])
+    db.record_failure(conn, "acme.com", 1)
+    page = client.get("/").text
+    assert "No verdict after several tries" in page and "manual operations to automate" in page
