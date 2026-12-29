@@ -289,3 +289,21 @@ def test_nearly_empty_verdict_gets_a_second_opinion(keys):
     def second_is_down(req):
         return reply(json.dumps(empty)) if "openrouter" in req.url.host else httpx.Response(500)
     assert judge.judge(COMPANY, SIGNALS, client(second_is_down))["score"] == 0
+
+
+@pytest.mark.parametrize("days,result", [(30, "met"), (500, "unknown")])
+def test_old_date_on_any_page_does_not_prove_growth(days, result):
+    day = f"{datetime.now(UTC) - timedelta(days=days):%B %d, %Y}"
+    signals = [*SIGNALS[:1], sig("careers", f"{day} Acme appoints a new chief executive"), *SIGNALS[2:]]
+    out = ground(signals, criteria=criteria(growth=crit("met", "careers", "Acme appoints a new chief executive")))
+    assert out["criteria"]["growth"]["result"] == result
+
+
+def test_company_named_like_a_domain_keeps_its_reasoning():
+    def reasoning(text):
+        v = copy.deepcopy(VERDICT)
+        v["criteria"]["b2b"]["reasoning"] = text
+        return judge.ground(judge.Verdict.model_validate(v), SIGNALS, "monday.com")["criteria"]["b2b"]["reasoning"]
+    assert reasoning("Monday.com sells to businesses.") == "Monday.com sells to businesses."
+    for bad in ("See evil.com now.", "See monday.com.evil.io now.", "See monday.com/login now.", "See x-monday.com"):
+        assert reasoning(bad) == "See the quoted evidence."

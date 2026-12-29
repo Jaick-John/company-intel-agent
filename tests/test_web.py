@@ -2,8 +2,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from playwright.sync_api import sync_playwright
 
 from app import db, web
 
@@ -104,3 +106,44 @@ def test_dashboard_explains_fit_and_shows_failed_companies(client, conn):
     db.record_failure(conn, "acme.com", 1)
     page = client.get("/").text
     assert "No verdict after several tries" in page and "manual operations to automate" in page
+
+
+def test_failed_attempts_are_shown_as_retrying(client, conn):
+    db.save_signals(conn, "acme.com", "Acme", "acme.com", [])
+    db.record_failure(conn, "acme.com", 4)
+    assert "failed attempts: 1" in client.get("/").text
+
+
+def test_database_outage_is_explained(client, monkeypatch):
+    def down():
+        raise psycopg.OperationalError("secret-host refused")
+    monkeypatch.setattr(web.db, "connect", down)
+    page = client.get("/")
+    assert page.status_code == 503 and "Reload" in page.text and "secret-host" not in page.text
+
+
+def test_page_says_when_a_new_verdict_arrives():
+    waiting = "<tr><td>Acme</td><td>Waiting for a verdict</td></tr>"
+    shown = {"rows": ""}
+
+    def serve(route):
+        if route.request.method == "POST":
+            route.fulfill(status=202, json={"message": "Run started."})
+        else:
+            route.fulfill(content_type="text/html", body=web.PAGE.format(**shown))
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        page = browser.new_page(viewport={"width": 320, "height": 700})
+        page.clock.install()
+        page.route("**/*", serve)
+        page.goto("http://site.test/")
+        page.click("#run")
+        page.get_by_text("Run started.").wait_for()
+        shown["rows"] = waiting
+        with page.expect_response("http://site.test/"):
+            page.clock.run_for(20_000)
+        assert page.inner_text("#message") == "Run started."
+        shown["rows"] = "<tr><td>Acme</td><td>fit</td></tr>"
+        page.clock.run_for(20_000)
+        page.get_by_text("New results are ready").wait_for()
+        browser.close()

@@ -94,8 +94,10 @@ def run(sheet, connect, collect, judge, now: datetime) -> int:
     errors = 0
     started = time.monotonic()
     conn = connect()
-    # Random order, so rows that crash every run cannot block the rest for good.
-    for domain, rows in random.sample(list(waiting.items()), min(BATCH, len(waiting))):
+    # The newest row goes first. The rest are random, so rows that crash every run cannot block others for good.
+    *others, newest = waiting
+    for domain in [newest, *random.sample(others, min(BATCH - 1, len(others)))]:
+        rows = waiting[domain]
         if time.monotonic() - started > START_BUDGET:
             log.info("time budget reached; the rest wait for the next run")
             break

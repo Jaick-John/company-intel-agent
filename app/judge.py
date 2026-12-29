@@ -34,6 +34,9 @@ TOTAL_SECONDS = 120
 PLAIN = str.maketrans("\u2018\u2019\u201c\u201d\u2011\u2013\u2014\u00a0", "''\"\"--- ")
 # Bare domains count too. A capital after the dot is a missing space, and Node.js is not a domain.
 LINK = re.compile(r"://|www\.|\b[\w-]+\.[a-z]{2,}/\w|(?-i:[\w-]\.(?!js\b)(?:[a-z]{2,}|[A-Z]{2,})\b)", re.I)
+MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split()
+# shortcut: dates like 06-11-2025 are not checked, because the order of day and month is unclear.
+DATED = re.compile(rf"\b({'|'.join(MONTHS)})[a-z]*\.? (?:\d{{1,2}},? )?(20\d\d)\b", re.I)
 FALLBACK_QUESTION = "Which manual process takes your team the most time each week?"
 
 # The last number limits characters per signal; Groq allows only 8K tokens per minute.
@@ -118,15 +121,27 @@ def _find_quote(quote: str, text: str) -> str | None:
     return " ".join((before[-200:] + match.group() + after[:200]).split())
 
 
-def _traceable(reasoning: str, texts: dict) -> bool:
+def _stale(quote: str, oldest: str) -> bool:
+    """Say whether every written-out date in the quote is too old to show growth now."""
+    dates = [f"{year}-{MONTHS.index(month.lower()) + 1:02}" for month, year in DATED.findall(quote)]
+    return bool(dates) and max(dates) < oldest[:7]
+
+
+def _has_link(text: str, domain: str) -> bool:
+    """The company's own address is allowed, because some companies are named like one (Monday.com)."""
+    own = rf"(?<![\w.-]){re.escape(domain)}(?![\w/-]|\.\w)"
+    return bool(LINK.search(re.sub(own, "", text, flags=re.I) if domain else text))
+
+
+def _traceable(reasoning: str, texts: dict, domain: str) -> bool:
     """Reject links, and numbers that no signal contains."""
     # The prompt itself mentions 12 months and today's date.
     known = " ".join([*texts.values(), "12", str(datetime.now(UTC).date())]).replace(",", "")
     numbers = re.findall(r"(?<![A-Za-z\d])\d+(?:\.\d+)?", reasoning.replace(",", ""))
-    return not LINK.search(reasoning) and all(re.search(rf"(?<!\d){re.escape(n)}(?!\d)", known) for n in numbers)
+    return not _has_link(reasoning, domain) and all(re.search(rf"(?<!\d){re.escape(n)}(?!\d)", known) for n in numbers)
 
 
-def ground(verdict: Verdict, signals: list[dict]) -> dict:
+def ground(verdict: Verdict, signals: list[dict], domain: str = "") -> dict:
     """Keep only claims whose quotes appear in the stored signals, and limit the call to what is left."""
     texts = {s["source"]: s["text"] for s in signals if s["ok"]}
     oldest = str(datetime.now(UTC).date() - timedelta(days=GROWTH_DAYS))
@@ -138,11 +153,13 @@ def ground(verdict: Verdict, signals: list[dict]) -> dict:
         found = [{"source": e.source, "quote": _find_quote(e.quote, usable.get(e.source, ""))}
                  for e in c.evidence[:2]]
         evidence = [e for e in found if e["quote"]]
+        fresh = [e for e in evidence if name != "growth" or not _stale(e["quote"], oldest)]
+        stale, evidence = len(fresh) < len(evidence), fresh
         result, reasoning = c.result, c.reasoning
         if result == "unknown" or not evidence:
             # Reasoning without a quote cannot be traced, so it is not published.
             result, reasoning, evidence = "unknown", "The model gave no quote that could be verified.", []
-        elif not _traceable(reasoning, texts):
+        elif stale or not _traceable(reasoning, texts, domain):
             reasoning = "See the quoted evidence."
         criteria[name] = {"result": result, "reasoning": reasoning, "evidence": evidence}
         sources |= {e["source"] for e in evidence}
@@ -166,7 +183,7 @@ def ground(verdict: Verdict, signals: list[dict]) -> dict:
     if failed:  # Added after the caps, which treat a note as a changed call.
         note = f"{note} Not available: {failed}.".strip()
     question = verdict.follow_up_question.strip()
-    if not question or LINK.search(question):
+    if not question or _has_link(question, domain):
         question = FALLBACK_QUESTION
     return {"fit": fit, "confidence": max(0, min(verdict.confidence, cap)), "score": score, "note": note,
             "criteria": criteria, "follow_up_question": question}
@@ -174,7 +191,8 @@ def ground(verdict: Verdict, signals: list[dict]) -> dict:
 
 def _ask(client: httpx.Client, url: str, key: str, payload: dict) -> str:
     """Return the reply text. httpx limits each read, so the total time is limited here."""
-    deadline = time.monotonic() + TOTAL_SECONDS
+    started = time.monotonic()
+    deadline = started + TOTAL_SECONDS
     body = b""
     with client.stream("POST", url, json=payload, headers={"Authorization": f"Bearer {os.environ[key]}"}) as r:
         for chunk in r.iter_bytes():
@@ -182,7 +200,11 @@ def _ask(client: httpx.Client, url: str, key: str, payload: dict) -> str:
             if time.monotonic() > deadline:
                 raise httpx.ReadTimeout("total time limit reached")
     r.raise_for_status()
-    return json.loads(body)["choices"][0]["message"]["content"] or ""
+    choice = json.loads(body)["choices"][0]
+    content = choice["message"]["content"] or ""
+    log.info("%s: %d characters in %.0f seconds, finish reason %s",  # Never the text: the logs are public.
+             payload["model"], len(content), time.monotonic() - started, choice.get("finish_reason"))
+    return content
 
 
 def _known(verdict: dict) -> int:
@@ -211,7 +233,7 @@ def judge(company: dict, signals: list[dict], client: httpx.Client | None = None
                 verdict = Verdict.model_validate_json(_ask(client, url, key, payload))
                 if errors:
                     log.warning("%s: judged by %s after %s", company["domain"], model, "; ".join(errors))
-                found = {**ground(verdict, signals), "model": model}
+                found = {**ground(verdict, signals, company["domain"]), "model": model}
                 if best is None or _known(found) > _known(best):
                     best = found
                 if _known(best) >= 2 or not any(s["source"] == "homepage" for s in usable):
@@ -225,7 +247,8 @@ def judge(company: dict, signals: list[dict], client: httpx.Client | None = None
                     break
                 time.sleep(float(wait))
             except (httpx.HTTPError, ValidationError, KeyError, IndexError, TypeError, ValueError) as e:
-                errors.append(f"{model}: {type(e).__name__}")
+                kind = f" ({e.errors()[0]['type']})" if isinstance(e, ValidationError) else ""
+                errors.append(f"{model}: {type(e).__name__}{kind}")
                 break
     if best:
         return best

@@ -114,7 +114,8 @@ def record_failure(conn, domain: str, max_attempts: int) -> int:
            where domain = %s returning attempts""", [max_attempts, domain]).fetchone()["attempts"]
 
 
-LISTING = """select c.domain, c.name, c.website, c.state, c.updated_at, v.verdict
+LISTING = """select c.domain, c.name, c.website, c.state, c.attempts, c.updated_at,
+                    v.verdict, v.created_at as judged_at
              from companies c left join verdicts v on v.domain = c.domain and v.run_id = c.verdict_run"""
 
 

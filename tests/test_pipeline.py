@@ -254,3 +254,9 @@ def test_criteria_are_listed_by_weight():
     names = ["b2b", "growth", "ability_to_pay", "manual_operations"]  # The order Postgres returns.
     cells = pipeline.to_cells({**VERDICT, "criteria": dict.fromkeys(names, c)}, NOW)
     assert cells["Reasoning"].startswith("manual operations")
+
+
+def test_newest_row_is_never_starved_by_a_backlog(world):
+    sheet = FakeSheet(*[(f"C{i}", f"c{i}.com", "") for i in range(50)])
+    world.run(sheet)
+    assert sheet.status(49) == "done" and len(set(world.collected)) == pipeline.BATCH
