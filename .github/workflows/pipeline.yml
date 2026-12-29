@@ -25,7 +25,11 @@ jobs:
           BOT_CONTACT: ${{ vars.BOT_CONTACT }}
         run: |
           echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker run --rm --init --ipc=host \
+          # The browser opens untrusted pages, so keep it away from the runner's own network.
+          for range in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 168.63.129.16; do
+            sudo iptables -I DOCKER-USER -i docker0 -p tcp -d "$range" -j DROP
+          done
+          docker run --rm --init --shm-size=1g --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL --security-opt no-new-privileges \
             -e DATABASE_URL -e SHEET_ID -e GOOGLE_SERVICE_ACCOUNT_JSON \
             -e OPENROUTER_API_KEY -e GROQ_API_KEY -e BOT_CONTACT \
             "ghcr.io/${GITHUB_REPOSITORY,,}/worker:latest"

@@ -19,6 +19,7 @@ def client(monkeypatch):
 def test_health_needs_no_database(client, monkeypatch):
     monkeypatch.delenv("DATABASE_URL", raising=False)
     assert client.get("/health").json() == {"ok": True}
+    assert "frame-ancestors" in client.get("/health").headers["content-security-policy"]
 
 
 def test_run_starts_the_workflow_then_cools_down(client, monkeypatch):
@@ -60,6 +61,15 @@ def test_dashboard_escapes_company_data(client, conn):
     page = client.get("/")
     assert page.status_code == 200
     assert "<script>x" not in page.text and "&lt;script&gt;x" in page.text
+
+
+def test_best_prospects_come_first_and_long_names_are_cut(client, conn):
+    for domain, fit, score in (("a.com", "not_fit", 65), ("b.com", "maybe", 25), ("c.com", "fit", 75)):
+        db.save_signals(conn, domain, "x" * 50_000, domain, [])
+        db.save_verdict(conn, domain, {"fit": fit, "score": score})
+    db.save_signals(conn, "d.com", "D", "d.com", [])
+    listed = client.get("/companies").json()
+    assert [c["domain"] for c in listed] == ["c.com", "b.com", "a.com", "d.com"] and len(listed[0]["name"]) == 200
 
 
 def test_query_endpoints(client, conn):

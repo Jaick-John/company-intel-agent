@@ -69,12 +69,12 @@ def save_signals(conn, domain: str, name: str, website: str, signals: list[dict]
                on conflict (domain) do update set name = excluded.name, website = excluded.website,
                    state = 'judge', attempts = excluded.attempts,
                    pending_run = excluded.pending_run, updated_at = now()""",
-            [domain, clean(name), clean(website), run_id, attempts])
+            [domain, clean(name)[:200], clean(website), run_id, attempts])
         for s in signals:
             conn.execute(
                 "insert into signals (domain, run_id, source, ok, url, text, error)"
                 " values (%s, %s, %s, %s, %s, %s, %s)",
-                [domain, run_id, s["source"], s["ok"], s["url"], clean(s["text"]), s["error"]])
+                [domain, run_id, s["source"], s["ok"], s["url"] and s["url"][:2000], clean(s["text"]), s["error"]])
 
 
 def pending_signals(conn, domain: str) -> list[dict]:
@@ -120,7 +120,8 @@ LISTING = """select c.domain, c.name, c.website, c.state, c.updated_at, v.verdic
 
 def list_companies(conn) -> list[dict]:
     return conn.execute(
-        LISTING + " order by (v.verdict->>'score')::int desc nulls last, c.name limit 500").fetchall()
+        LISTING + " order by array_position(array['fit', 'maybe', 'not_fit'], v.verdict->>'fit') nulls last,"
+                  " (v.verdict->>'score')::int desc, c.name limit 500").fetchall()
 
 
 def get_company(conn, domain: str) -> dict | None:

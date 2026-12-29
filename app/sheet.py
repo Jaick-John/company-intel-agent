@@ -28,6 +28,8 @@ def normalize_domain(url: str) -> str | None:
         host = (parts.hostname or "").rstrip(".").encode("idna").decode().lower()
     except ValueError:
         return None
+    if len(host) > 253 or len(url) > 2000:
+        return None
     if parts.scheme not in ("http", "https") or parts.username or " " in host or "." not in host:
         return None
     try:
@@ -67,7 +69,7 @@ class Sheet:
         creds = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
         client = gspread.service_account_from_dict(
             creds, scopes=["https://www.googleapis.com/auth/spreadsheets"])
-        ws = client.open_by_key(os.environ["SHEET_ID"]).sheet1
+        ws = client.open_by_key(os.environ["SHEET_ID"]).get_worksheet_by_id(0)  # A tab added on the left is not ours.
         if not any(ws.row_values(1)):
             ws.update([HEADERS], "A1", value_input_option="RAW")
         return cls(ws)

@@ -32,7 +32,8 @@ GROWTH_DAYS = 365
 MIN_QUOTE = 12
 TOTAL_SECONDS = 120
 PLAIN = str.maketrans("\u2018\u2019\u201c\u201d\u2011\u2013\u2014\u00a0", "''\"\"--- ")
-LINK = re.compile(r"://|www\.|\b[\w-]+\.[a-z]{2,}/\w", re.I)
+# Bare domains count too. A capital after the dot is a missing space, and Node.js is not a domain.
+LINK = re.compile(r"://|www\.|\b[\w-]+\.[a-z]{2,}/\w|(?-i:[\w-]\.(?!js\b)(?:[a-z]{2,}|[A-Z]{2,})\b)", re.I)
 FALLBACK_QUESTION = "Which manual process takes your team the most time each week?"
 
 # The last number limits characters per signal; Groq allows only 8K tokens per minute.
@@ -149,11 +150,11 @@ def ground(verdict: Verdict, signals: list[dict]) -> dict:
         score += weight if result == "met" else 0
 
     results = [c["result"] for c in criteria.values()]
-    fit, note = verdict.fit_call, ""
-    if fit == "fit" and (criteria["manual_operations"]["result"] != "met" or score < 70):
-        fit, note = "maybe", "Lowered from fit: the evidence does not support enough criteria."
-    elif fit == "not_fit" and ("not_met" not in results or score >= 70):
-        fit, note = "maybe", "Changed from not_fit: the quoted evidence does not support ruling the company out."
+    manual = criteria["manual_operations"]["result"]
+    fit = "fit" if manual == "met" and score >= 70 else "not_fit" if manual == "not_met" else "maybe"
+    note = ""
+    if fit != verdict.fit_call:
+        note = f"Changed from {verdict.fit_call} to {fit}, because that is what the checked evidence supports."
 
     known = len(results) - results.count("unknown")
     cap = 90 if sources & EXTERNAL else 70  # The company's own site is not independent proof.
@@ -161,6 +162,9 @@ def ground(verdict: Verdict, signals: list[dict]) -> dict:
         cap = min(cap, 60)
     if known < 2 or len(quotes) < 2 or "homepage" not in texts:
         cap = min(cap, 40)
+    failed = "; ".join(f"{s['source']} ({s['error']})" for s in signals if not s["ok"])
+    if failed:  # Added after the caps, which treat a note as a changed call.
+        note = f"{note} Not available: {failed}.".strip()
     question = verdict.follow_up_question.strip()
     if not question or LINK.search(question):
         question = FALLBACK_QUESTION

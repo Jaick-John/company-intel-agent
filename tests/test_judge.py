@@ -74,8 +74,12 @@ def test_trivially_short_quote_is_not_evidence():
     assert out["criteria"]["growth"]["result"] == "unknown"
 
 
-def test_not_fit_without_a_supported_negative_becomes_maybe():
-    assert ground(fit_call="not_fit")["fit"] == "maybe"
+def test_fit_call_follows_the_checked_criteria_not_the_model():
+    assert ground(fit_call="not_fit")["fit"] == "fit"
+    assert ground(fit_call="maybe", criteria=criteria(b2b=crit("not_met", "homepage", "for enterprise clients")))[
+        "fit"] == "fit"
+    unproven = {"result": "unknown", "reasoning": "?", "evidence": []}
+    assert ground(fit_call="not_fit", criteria=criteria(manual_operations=unproven))["fit"] == "maybe"
     out = ground(fit_call="not_fit", criteria=criteria(
         manual_operations=crit("not_met", "homepage", "for enterprise clients")))
     assert out["fit"] == "not_fit"
@@ -89,6 +93,11 @@ def test_company_owned_evidence_alone_caps_confidence():
 def test_dead_homepage_caps_confidence():
     signals = [sig("homepage", ok=False), *SIGNALS[1:]]
     assert ground(signals)["confidence"] == 40
+
+
+def test_failed_signals_are_named_without_lowering_confidence():
+    out = ground()
+    assert "hackernews (timeout)" in out["note"] and out["confidence"] == 88
 
 
 def test_confidence_is_clamped():
@@ -143,17 +152,23 @@ def test_unknown_criterion_never_publishes_model_claims():
 
 def test_high_score_cannot_be_called_not_fit():
     out = ground(fit_call="not_fit", criteria=criteria(b2b=crit("not_met", "homepage", "for enterprise clients")))
-    assert (out["score"], out["fit"]) == (85, "maybe")
+    assert (out["score"], out["fit"]) == (85, "fit")
 
 
 def test_changed_call_caps_confidence():
     assert ground(fit_call="not_fit")["confidence"] == 60
 
 
-@pytest.mark.parametrize("question", ["", "Visit http://evil.example?", "See www.evil.example?"])
+@pytest.mark.parametrize("question", [
+    "", "Verify at evil-login.com now?", "Verify at EVIL.COM?", "Visit http://evil.example?", "See www.evil.example?"])
 def test_unsafe_follow_up_question_is_replaced(question):
     out = ground(follow_up_question=question)["follow_up_question"]
     assert out.endswith("?") and "evil" not in out
+
+
+def test_ordinary_dots_in_a_question_are_not_links():
+    question = "Is Node.js used, e.g. for scheduling?Who owns it in the U.S. team.Anyone?"
+    assert ground(follow_up_question=question)["follow_up_question"] == question
 
 
 def test_model_text_is_cleaned_and_shortened():

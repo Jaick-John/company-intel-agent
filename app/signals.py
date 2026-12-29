@@ -43,6 +43,16 @@ def is_public(host: str) -> bool:
     return bool(found) and all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in found)
 
 
+def _tidy(body: str) -> str:
+    """Drop repeated lines, which would crowd out the rest. Short ones stay: they are often a figure or a date."""
+    lines, seen = [], set()
+    for line in (" ".join(raw.split()) for raw in body.splitlines()):
+        if line and (len(line) < 20 or line not in seen):
+            lines.append(line)
+            seen.add(line)
+    return "\n".join(lines)
+
+
 def _read(page, source: str, url: str, limit: int) -> dict:
     if not is_public(urlsplit(url).hostname or ""):
         return signal(source, url, error="host is not a public address")
@@ -57,15 +67,23 @@ def _read(page, source: str, url: str, limit: int) -> dict:
             return signal(source, url, error="redirected to a host that is not public")
         if response and response.status >= 400:
             return signal(source, page.url, error=f"HTTP {response.status}")
-        lines = (" ".join(line.split()) for line in page.inner_text("body", timeout=5_000).splitlines())
-        text = "\n".join(dict.fromkeys(filter(None, lines)))  # Repeated lines would crowd out the rest.
-        if BLOCKED.search(page.title()) or (len(text) < 1500 and BLOCKED.search(text)):
+        body = page.inner_text("body", timeout=5_000)
+        for _ in range(5):  # Counters that animate would be read mid-count, so wait until the text settles.
+            page.wait_for_timeout(1_000)
+            previous, body = body, page.inner_text("body", timeout=5_000)
+            if body == previous:
+                break
+        text, title = _tidy(body), page.title()
+        # The page may have moved to a private address while it was being read.
+        if not is_public(urlsplit(page.url).hostname or ""):
+            return signal(source, url, error="redirected to a host that is not public")
+        if BLOCKED.search(title) or (len(text) < 1500 and BLOCKED.search(text)):
             return signal(source, page.url, error="bot check or access block; not bypassed")
         if len(text) < 1500 and PARKED.search(text):
             return signal(source, page.url, error="the domain is for sale")
         if len(text) < MIN_TEXT:
             return signal(source, page.url, error="almost no text on the page")
-        return signal(source, page.url, f"{page.title()}\n{text}"[:limit])
+        return signal(source, page.url, f"{title}\n{text}"[:limit])
     except PlaywrightError as e:
         return signal(source, url, error=str(e).splitlines()[0][:200])
 
@@ -120,10 +138,15 @@ def run_child(command: list[str], timeout: float) -> str:
     """Run a process without our secrets and kill all of it on timeout. A web page can hang a browser forever."""
     env = {k: v for k, v in os.environ.items() if k.upper() in BROWSER_ENV}
     posix = os.name == "posix"
+    user = {}
+    if posix and os.geteuid() == 0:
+        # In the worker image. Another user cannot read our secrets from /proc.
+        user = {"user": "runner", "group": "runner", "extra_groups": []}
+        env["HOME"] = "/home/runner"
     # A file, not a pipe: an orphaned browser holding a pipe open would block us.
     with tempfile.TemporaryFile() as out:
         child = subprocess.Popen(command, stdout=out, env=env, cwd=Path(__file__).parent.parent,  # noqa: S603
-                                 start_new_session=posix)
+                                 start_new_session=posix, **user)
         try:
             child.wait(timeout)
         except subprocess.TimeoutExpired:
@@ -183,7 +206,7 @@ def wikipedia(domain: str, client: httpx.Client) -> dict:
 
 
 def hackernews(domain: str, client: httpx.Client) -> dict:
-    r = client.get("https://hn.algolia.com/api/v1/search", params={
+    r = client.get("https://hn.algolia.com/api/v1/search_by_date", params={
         "query": domain, "restrictSearchableAttributes": "url", "tags": "story", "hitsPerPage": 20})
     lines = []
     for h in r.raise_for_status().json()["hits"]:

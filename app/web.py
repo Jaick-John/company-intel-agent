@@ -19,6 +19,15 @@ lock = threading.Lock()
 last_run = 0.0  # shortcut: per-process, move to Postgres if the site runs more than one instance
 
 
+@app.middleware("http")
+async def security_headers(request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = (
+        "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'none'")
+    return response
+
+
 @app.get("/health")
 def health():
     return {"ok": True}
@@ -56,7 +65,7 @@ def run():
         last_run = 0.0
         reason = f"HTTP {e.response.status_code}" if isinstance(e, httpx.HTTPStatusError) else type(e).__name__
         raise HTTPException(502, f"GitHub did not start the run ({reason}). Try again shortly.") from e
-    return {"message": "Run started. New verdicts usually take a few minutes."}
+    return {"message": "Run started. Reload this page in a few minutes to see new verdicts."}
 
 
 PAGE = """<!doctype html>

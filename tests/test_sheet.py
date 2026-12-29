@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from app import sheet
 from app.sheet import HEADERS, Sheet, needs_work, normalize_domain
 
 NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
@@ -16,7 +17,7 @@ NOW = datetime(2026, 12, 30, 12, tzinfo=UTC)
     ("localhost", None),
     ("http://127.0.0.1/", None),
     ("ftp://acme.com", None),
-    ("https://user:pw@acme.com", None),
+    ("https://user:pw@acme.com", None), ("https://acme.com/" + "x" * 2000, None),
     ("http://[bad", None),
     ("https://www.linkedin.com/company/acme", None),
     ("https://www.linkedin.com", "linkedin.com"),
@@ -83,3 +84,21 @@ def test_write_domain_updates_every_matching_row_as_raw_text():
 def test_missing_header_is_a_clear_error():
     with pytest.raises(ValueError, match="Website"):
         Sheet(FakeWorksheet([["Company"]])).rows()
+
+
+def test_an_extra_tab_on_the_left_is_ignored(monkeypatch):
+    class Book:
+        sheet1 = None
+
+        def get_worksheet_by_id(self, gid):
+            return {0: Tab()}[gid]
+
+    class Tab:
+        def row_values(self, n):
+            return ["Company"]
+
+    monkeypatch.setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "{}")
+    monkeypatch.setenv("SHEET_ID", "x")
+    fake = type("Client", (), {"open_by_key": lambda self, key: Book()})()
+    monkeypatch.setattr(sheet.gspread, "service_account_from_dict", lambda *a, **k: fake)
+    assert isinstance(Sheet.open().ws, Tab)

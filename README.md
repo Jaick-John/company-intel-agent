@@ -13,7 +13,11 @@ The best prospect has heavy manual operations to automate, is growing, and can p
 | Ability to pay | 25 | Size, customers, funding or revenue could support a purchase |
 | B2B | 15 | It sells mainly to businesses or runs business-scale operations |
 
-The score is the total weight of met criteria, so prospects can be ranked. A `fit` call needs manual operations to be met and a score of at least 70.
+The score is the total weight of met criteria, so prospects can be ranked. Code makes the final call from the checked criteria:
+
+- `fit`: manual operations is met and the score is at least 70.
+- `not_fit`: manual operations is not met, with a quote that shows it.
+- `maybe`: everything else.
 
 ## How it works
 
@@ -26,7 +30,7 @@ Google Sheet -> GitHub Actions (every 15 min, or on demand) -> Neon Postgres -> 
 1. The pipeline reads the Sheet and picks rows that need work, up to five companies per run.
 2. It collects four signals. Chromium renders the homepage and the careers page. Wikipedia/Wikidata and Hacker News are looked up by the company's website, so a company with the same name cannot match.
 3. An LLM judges each criterion and must quote the signal it relies on.
-4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, a `fit` or `not_fit` without support becomes `maybe`, quotes are widened to the full sentence, news older than 12 months cannot prove growth, and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
+4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, the fit call is recomputed from what is left, quotes are widened to the full sentence, news older than 12 months cannot prove growth, and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
 5. The verdict is saved in Postgres, then written to every Sheet row for that company.
 
 ### When things go wrong
@@ -35,7 +39,7 @@ Google Sheet -> GitHub Actions (every 15 min, or on demand) -> Neon Postgres -> 
 - **A site is down or blocks bots:** that signal is saved as failed and lowers confidence. Bot checks are never bypassed.
 - **Both LLMs fail:** the signals are kept and only the judging is retried, after 1, 6 and 24 hours. Then the row becomes `failed`.
 - **No signal can be collected:** the company is collected again on the same schedule, and the Sheet says why.
-- **A page hangs the browser:** it runs in its own process, without the secrets, and is killed after 90 seconds.
+- **A page hangs the browser:** it runs in its own process, as a user who cannot read the secrets, and is killed after 90 seconds.
 - **The Sheet write fails:** the next run writes the saved verdict without judging again.
 - **Someone edits a row during a run:** that row is left alone and picked up by the next run.
 - **The database connection drops:** the run reconnects for the next company.
@@ -87,10 +91,11 @@ The database tests erase the database they use, so its URL must contain `test`. 
 
 ## Limits
 
-- The free models vary a little between runs, so a score can change by one criterion even with a fixed seed.
+- The free models vary a little between runs, so a score can change by one or two criteria even with a fixed seed.
 - A matching quote proves where a claim came from. It does not prove that the claim is true or that the quote is relevant, and the reasoning and follow-up question are only partly checked.
 - GitHub can delay or drop scheduled runs, so a new row may take longer than 15 minutes. The dashboard button starts a run directly.
 - GitHub turns off schedules in public repositories after 60 days without activity.
+- Deleting a Sheet row does not delete the company from the database or the dashboard.
 - The free site takes about a minute to wake after 15 idle minutes.
 - Anyone who can edit the Sheet can use up the free LLM quota. It cannot cost money.
 

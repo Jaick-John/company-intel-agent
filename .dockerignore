@@ -1,6 +1,7 @@
 .git
 .venv
 .env
+*service-account*.json
 tests
 *.md
 .github

@@ -29,6 +29,12 @@ PAGES = {
                      "<script>Array.prototype.map = () => [[null, null]]</script>",
     "/sockets": "<p>" + "We move freight for manufacturers. " * 10 + "</p><script>new WebSocket('ws://'"
                 " + location.host.replace('127.0.0.1', 'localhost') + '/ws')</script>",
+    "/counter": "<p>" + "We move freight for manufacturers. " * 5 + "</p><p>2</p><p>Million+</p><p>2</p><p>Bn+</p>"
+                "<p id=n>1</p><script>let n = 1; const t = setInterval(() => {document.getElementById('n').textContent"
+                " = ++n + ' served'; if (n == 25) clearInterval(t)}, 100)</script>",
+    "/moves-later": "<script>setTimeout(() => document.body.remove(), 50);"
+                    "setTimeout(() => location = '/hop', 2500)</script>",
+    "/internal": "<p>" + "Internal secret page. " * 20 + "</p>",
     "/thin": "<p>hi</p>",
     "/for-sale": "<p>acme.com is for sale! Buy this domain today. " + "Fast transfer and support. " * 5 + "</p>",
     "/recaptcha": "<p>" + "We move freight for manufacturers. " * 5 + "Protected by reCAPTCHA.</p>",
@@ -44,6 +50,11 @@ def site():
             if self.path == "/to-metadata":
                 self.send_response(302)
                 self.send_header("Location", "http://169.254.169.254/latest")
+                self.end_headers()
+                return
+            if self.path == "/hop":
+                self.send_response(302)
+                self.send_header("Location", f"http://localhost:{self.server.server_port}/internal")
                 self.end_headers()
                 return
             body = PAGES.get(self.path)
@@ -88,6 +99,12 @@ def test_redirect_to_metadata_address_is_rejected(site, allow_local):
     assert not home["ok"] and home["text"] == ""
 
 
+def test_page_that_moves_to_a_private_address_while_being_read_is_rejected(site, allow_local):
+    got = by_source(signals.browse(site + "/moves-later"))["homepage"]
+    assert "/internal" in seen  # The page did move, so the check was exercised.
+    assert not got["ok"] and got["text"] == ""
+
+
 def test_private_address_is_never_opened(site):
     home = by_source(signals.browse(site + "/"))["homepage"]
     assert not home["ok"] and "public" in home["error"]
@@ -97,8 +114,11 @@ def test_hackernews_keeps_only_stories_from_the_domain():
     hits = {"hits": [
         {"title": "Acme raises $20M", "url": "https://blog.acme.com/a", "points": 5, "created_at": "2026-01-02T0"},
         {"title": "Not it", "url": "https://notacme.com/a", "points": 9, "created_at": "2026-01-02T0"}]}
-    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=hits)))
+    asked = []
+    client = httpx.Client(transport=httpx.MockTransport(
+        lambda r: asked.append(r.url.path) or httpx.Response(200, json=hits)))
     s = signals.hackernews("acme.com", client)
+    assert asked == ["/api/v1/search_by_date"]  # The default order returns the most popular stories, often years old.
     assert "Acme raises $20M" in s["text"] and "Not it" not in s["text"]
 
 
@@ -180,6 +200,11 @@ def test_browser_runs_end_to_end_in_its_own_process():
 
 def test_ordinary_recaptcha_notice_is_not_a_block(site, allow_local):
     assert by_source(signals.browse(site + "/recaptcha"))["homepage"]["ok"]
+
+
+def test_animated_counters_settle_and_repeated_figures_stay(site, allow_local):
+    text = by_source(signals.browse(site + "/counter"))["homepage"]["text"]
+    assert "2\nMillion+\n2\nBn+\n25 served" in text
 
 
 def test_repeated_lines_do_not_crowd_out_the_page(site, allow_local):

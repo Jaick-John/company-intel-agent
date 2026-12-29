@@ -10,7 +10,7 @@ FROM base AS worker
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
     && playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
 COPY app app
-USER runner
+# Starts as root so that it can run the browser as "runner", who cannot read the secrets of this process.
 CMD ["python", "-m", "app.pipeline"]
 
 # Render builds the last stage: the small public API and dashboard.
