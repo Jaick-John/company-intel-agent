@@ -210,3 +210,12 @@ def test_animated_counters_settle_and_repeated_figures_stay(site, allow_local):
 def test_repeated_lines_do_not_crowd_out_the_page(site, allow_local):
     text = by_source(signals.browse(site + "/repeats"))["homepage"]["text"]
     assert text.count("fake job offers") == 1 and "move freight" in text
+
+
+@pytest.mark.parametrize("busy,error", [(1, "no Wikidata entry"), (9, "too-busy")])
+def test_busy_wikidata_is_tried_again(monkeypatch, busy, error):
+    monkeypatch.setenv("BOT_CONTACT", "https://example.org/bot")
+    monkeypatch.setattr(signals.time, "sleep", lambda s: None)
+    replies = iter([{"error": {"code": "too-busy"}}] * busy + [{"query": {"search": []}}])
+    client = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=next(replies))))
+    assert error in signals.wikipedia("acme.com", client)["error"]

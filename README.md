@@ -24,7 +24,7 @@ The score is the total weight of met criteria, so prospects can be ranked. Code 
 ## How it works
 
 ```text
-Google Sheet -> GitHub Actions (every 15 min, or on demand) -> Neon Postgres -> Google Sheet
+Google Sheet -> GitHub Actions (about every 15 min, or on demand) -> Neon Postgres -> Google Sheet
                   browse, look up, judge                            |
                                                           Render: dashboard and API
 ```
@@ -76,6 +76,7 @@ Google Sheet -> GitHub Actions (every 15 min, or on demand) -> Neon Postgres -> 
 2. **Google:** create a Cloud project (no billing needed), enable the Google Sheets API, create a service account and download a JSON key. Create an empty Sheet and share it with the service account's email as Editor. The first run writes the headers.
 3. **LLMs:** create free API keys at OpenRouter and Groq. In OpenRouter's privacy settings, allow free endpoints that may train on inputs; otherwise the free model may be refused. Only public company data is sent.
 4. **GitHub:** push to a public repository with the default branch `main`. Add the Actions secrets `DATABASE_URL`, `SHEET_ID`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `OPENROUTER_API_KEY` and `GROQ_API_KEY`. Optionally add the Actions variable `BOT_CONTACT`; without it the Wikipedia signal is skipped, because Wikimedia requires bots to give a contact.
+   For the second clock, create an environment named `timer` with a wait timer of 15 minutes, and put your repository name in `timer.yml`.
 5. **Render:** create a Blueprint from the repository. Set `DATABASE_URL`, `GITHUB_REPO` (`owner/repo`) and `GITHUB_TOKEN`, a fine-grained token limited to this repository with only Actions read and write permission.
 
 6. **First run:** wait for the CI workflow to publish the worker image, then start the Pipeline workflow by hand. Scheduled runs fail until the image and secrets exist.
@@ -95,7 +96,7 @@ The database tests erase the database they use, so its URL must contain `test`. 
 
 - The free models vary a little between runs, so a score can change by one or two criteria even with a fixed seed.
 - A matching quote proves where a claim came from. It does not prove that the claim is true or that the quote is relevant, and the reasoning and follow-up question are only partly checked.
-- GitHub can delay or drop scheduled runs, so a new row may take longer than 15 minutes. The dashboard button starts a run directly.
+- GitHub can delay or drop scheduled runs, so `timer.yml` is a second clock: it waits 15 minutes on an environment wait timer, starts the pipeline and queues itself again. Its runs show as `workflow_dispatch` by `github-actions[bot]`. The dashboard button starts a run directly.
 - GitHub turns off schedules in public repositories after 60 days without activity.
 - Deleting a Sheet row does not delete the company from the database or the dashboard.
 - The free site takes about a minute to wake after 15 idle minutes.

@@ -45,8 +45,8 @@ FALLBACK_QUESTION = "Which manual process takes your team the most time each wee
 PROVIDERS = [
     ("https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY",
      "nvidia/nemotron-3.5-super-vl:free",
-     # With reasoning on, it often spent every token thinking and returned nothing after more than a minute.
-     {"max_tokens": 6000, "reasoning": {"enabled": False}, "provider": {"require_parameters": True}}, 6000),
+     # Without a limit it can spend every token on reasoning and return nothing. Without reasoning it overclaims.
+     {"max_tokens": 6000, "reasoning": {"max_tokens": 2000}, "provider": {"require_parameters": True}}, 6000),
     ("https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY",
      "openai/gpt-oss-120b", {"max_completion_tokens": 3000, "reasoning_effort": "low"}, 1500),
 ]

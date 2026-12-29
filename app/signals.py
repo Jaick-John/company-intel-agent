@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -175,13 +176,20 @@ def wikipedia(domain: str, client: httpx.Client) -> dict:
     headers = {"User-Agent": f"{USER_AGENT} ({contact})"}
 
     def wikidata(**params):
-        r = client.get("https://www.wikidata.org/w/api.php", params={"format": "json", **params}, headers=headers)
-        return r.raise_for_status().json()
+        for wait in (3, 6, 0):
+            r = client.get("https://www.wikidata.org/w/api.php", params={"format": "json", **params}, headers=headers)
+            found = r.raise_for_status().json()
+            if "error" not in found:  # Wikidata reports "too busy" with status 200.
+                break
+            time.sleep(wait)
+        return found
 
     urls = [f"{scheme}://{www}{domain}{slash}" for scheme in ("https", "http")
             for www in ("", "www.") for slash in ("", "/")]
-    hits = wikidata(action="query", list="search",
-                    srsearch="haswbstatement:" + "|".join(f"P856={u}" for u in urls))["query"]["search"]
+    found = wikidata(action="query", list="search", srsearch="haswbstatement:" + "|".join(f"P856={u}" for u in urls))
+    if "error" in found:
+        return signal("wikipedia", error=f"Wikidata is not available ({found['error'].get('code')})")
+    hits = found["query"]["search"]
     if not hits:
         return signal("wikipedia", error="no Wikidata entry lists this website")
     qid = hits[0]["title"]

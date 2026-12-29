@@ -1,0 +1,31 @@
+name: Timer
+# A second clock, because GitHub can delay or drop scheduled runs. Each run waits on the wait timer of the "timer"
+# environment, which uses no runner time, then starts the pipeline and queues the next wait.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main] # Starts the chain, or restarts a broken one.
+permissions:
+  actions: write
+concurrency:
+  group: timer # One chain only: a newer waiting run replaces an older one.
+  cancel-in-progress: false
+jobs:
+  tick:
+    if: github.repository == 'Jaick-John/company-intel-agent'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: timer
+      deployment: false
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Stop if the wait is missing, or this would loop without a pause
+        run: test "$(gh api "repos/$GH_REPO/environments/timer" --jq '[.protection_rules[].wait_timer // 0] | add // 0')" -ge 2
+      - name: Start the pipeline
+        continue-on-error: true
+        run: gh workflow run pipeline.yml --ref main
+      - name: Queue the next wait
+        run: gh workflow run timer.yml --ref main
