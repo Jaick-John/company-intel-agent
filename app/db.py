@@ -60,6 +60,12 @@ def get_state(conn, domain: str) -> dict | None:
     return conn.execute("select * from companies where domain = %s", [domain]).fetchone()
 
 
+def delete_missing(conn, domains: list[str]) -> list[str]:
+    """Delete the companies that are not in `domains`, with their signals and verdicts."""
+    return [r["domain"] for r in conn.execute(
+        "delete from companies where domain <> all(%s) returning domain", [domains]).fetchall()]
+
+
 def save_signals(conn, domain: str, name: str, website: str, signals: list[dict], attempts: int = 0) -> None:
     run_id = uuid.uuid4()
     with conn.transaction():

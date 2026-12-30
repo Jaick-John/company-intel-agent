@@ -34,6 +34,7 @@ Google Sheet -> GitHub Actions (about every 15 min, or on demand) -> Neon Postgr
 3. An LLM judges each criterion and must quote the signal it relies on.
 4. Code checks the result. A criterion whose quote is not in the stored signal becomes `unknown`, the fit call is recomputed from what is left, quotes are widened to the full sentence, quotes with a date older than 12 months cannot prove growth (a year on its own, or a rare date format, is left to the model), and reasoning with a link or a number that no signal contains is not published. Confidence is capped when quotes are few, come from one page, or come only from the company's own site.
 5. The verdict is saved in Postgres, then written to every Sheet row for that company.
+6. Companies that are no longer in the Sheet are deleted from the database, so the dashboard matches the Sheet.
 
 ### When things go wrong
 
@@ -65,7 +66,7 @@ Google Sheet -> GitHub Actions (about every 15 min, or on demand) -> Neon Postgr
 
 - **GitHub Actions for the pipeline:** free for public repositories, with enough memory for Chromium. Render's free 512 MB is not enough.
 - **Render for the site:** a free container host with a public URL and no card.
-- **Neon Postgres:** free, and it sleeps when idle. Idle runs never open the database, which protects the free compute hours.
+- **Neon Postgres:** free, and it sleeps when idle. Each run wakes it for about five minutes, roughly 65 of the 100 free compute hours a month.
 - **Nemotron 3.5 Super through OpenRouter, then Groq `gpt-oss-120b`:** both are free and support JSON schemas, and they have separate quotas.
 - **Playwright:** many company sites need JavaScript to show their content.
 - **No agent framework:** the judgment is one structured call, so a framework would add weight without adding ability.
@@ -98,7 +99,7 @@ The database tests erase the database they use, so its URL must contain `test`. 
 - A matching quote proves where a claim came from. It does not prove that the claim is true or that the quote is relevant, and the reasoning and follow-up question are only partly checked.
 - GitHub can delay or drop scheduled runs, so `timer.yml` is a second clock: it waits 15 minutes on an environment wait timer, starts the pipeline and queues itself again. Its runs show as `workflow_dispatch` by `github-actions[bot]`. The dashboard button starts a run directly.
 - GitHub turns off schedules in public repositories after 60 days without activity.
-- Deleting a Sheet row does not delete the company from the database or the dashboard.
+- Deleting a company's last Sheet row deletes its signals and verdicts at the next run. Adding it again starts from zero.
 - The free site takes about a minute to wake after 15 idle minutes.
 - Anyone who can edit the Sheet can use up the free LLM quota. It cannot cost money.
 

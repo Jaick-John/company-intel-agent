@@ -65,13 +65,27 @@ def count(world, table):
     return world.conn.execute(f"select count(*) n from {table}").fetchone()["n"]
 
 
-def test_idle_sheet_never_opens_the_database():
-    sheet = FakeSheet(("Acme", "acme.com", "done"))
-    sheet.data[0]["Processed URL"] = "acme.com"
+def test_company_removed_from_the_sheet_is_deleted_and_judged_afresh_if_added_again(world):
+    sheet = FakeSheet(("Acme", "acme.com", ""), ("Beta", "beta.com", ""))
+    world.run(sheet)
+    acme = sheet.data.pop(0)
+    world.run(sheet)
+    assert [c["domain"] for c in db.list_companies(world.conn)] == ["beta.com"]
+    sheet.data.clear()
+    world.run(sheet)
+    assert count(world, "companies") == count(world, "signals") == count(world, "verdicts") == 0
+    sheet.data.append({"Company": acme["Company"], "Website": acme["Website"], "Status": "", "Processed URL": ""})
+    world.run(sheet)
+    assert world.judged == 3 and sheet.status() == "done"
 
-    def connect():
-        raise AssertionError("database opened")
-    assert pipeline.run(sheet, connect, None, None, NOW) == 0
+
+def test_unreadable_sheet_deletes_nothing(world):
+    sheet = FakeSheet(("Acme", "acme.com", ""))
+    world.run(sheet)
+    broken = Sheet(type("Worksheet", (), {"get_all_values": lambda self: []})())
+    with pytest.raises(ValueError):
+        world.run(broken)
+    assert count(world, "companies") == 1
 
 
 def test_new_row_gets_a_verdict_and_reruns_do_nothing(world):
@@ -97,9 +111,9 @@ def test_one_bad_company_does_not_stop_the_run(world):
     assert sheet.status(1) == "done" and sheet.status(0).startswith("retry after ")
 
 
-def test_missing_website_is_flagged_without_the_database():
+def test_missing_website_is_flagged(world):
     sheet = FakeSheet(("Acme", "", ""), ("L", "linkedin.com/company/l", ""))
-    pipeline.run(sheet, lambda: pytest.fail("database opened"), None, None, NOW)
+    world.run(sheet)
     assert [sheet.status(0), sheet.status(1)] == ["needs website", "needs website"]
 
 

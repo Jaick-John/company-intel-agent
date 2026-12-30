@@ -87,13 +87,15 @@ def run(sheet, connect, collect, judge, now: datetime) -> int:
                 invalid.append(row)
     if invalid:  # In parts, or Google could refuse a very large update and stop every run.
         sheet.write_rows(invalid[-200:], {**BLANK, "Status": "needs website"})
+    conn = connect()
+    if removed := db.delete_missing(conn, list(sites)):
+        log.info("no longer in the Sheet, deleted: %s", ", ".join(removed))
     if not waiting:
         log.info("nothing to do")
-        return 0  # Leaves Postgres asleep, which saves free compute hours.
+        return 0
 
     errors = 0
     started = time.monotonic()
-    conn = connect()
     # The newest row goes first. The rest are random, so rows that crash every run cannot block others for good.
     *others, newest = waiting
     for domain in [newest, *random.sample(others, min(BATCH - 1, len(others)))]:
